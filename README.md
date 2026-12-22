@@ -1,18 +1,15 @@
 # struixViz
 
-Step through a small C program, forwards and backwards, and see its data change next to the line that changed it.
+**See what your C program is doing, one line at a time.**
 
-struixViz runs [struixC and struixLang](https://github.com/sayak-brm/struixLang) programs. It records every step and
-writes one HTML file that works offline in any current browser.
+struixViz runs a small C program and turns it into a web page you can step through, forwards and backwards. You see
+which line runs, how the variables and arrays change, and which function called which.
 
-- **Explore** any program: current line, arrays with index markers, calls with their variables, output and, for
-  struixLang, the stack.
-- **Learn** (C only): the page stops at decisions and asks which line runs next. Lessons add a goal, an explanation and
-  one thing to change.
+It is made for people who know a little C and are starting with algorithms: searching, sorting, recursion.
 
-## Start
+## Try it
 
-Needs Python 3.10 or later and git.
+You need [Python](https://www.python.org/downloads/) 3.10 or newer and [git](https://git-scm.com/downloads).
 
 ```sh
 git clone --recurse-submodules https://github.com/sayak-brm/struixViz.git
@@ -21,53 +18,80 @@ python -m pip install -r requirements.txt
 python struixViz.py --site site --open
 ```
 
-The last command makes all lessons and examples and opens the start page. If the folder `struixLang` is empty, run
-`git submodule update --init`.
+A page with lessons and examples opens in your browser. Pick **Binary search** and press **Next**.
 
-## Commands
+If you see "struixLang was not found", run `git submodule update --init` and try the last command again.
 
-| command | result |
+## See your own program
+
+Save this as `hello.c`, or use your own file:
+
+```c
+int main() {
+    int numbers[4] = {3, 8, 2, 5};
+    int largest = numbers[0];
+    for (int i = 1; i < 4; i++) {
+        if (numbers[i] > largest) {
+            largest = numbers[i];
+        }
+    }
+    PRINT(largest);
+    return 0;
+}
+```
+
+Then run:
+
+```sh
+python struixViz.py hello.c --open
+```
+
+This makes `hello.viz.html`. It is a single file that works offline, so you can also send it to someone.
+
+When you change your program, run the command again to update the page.
+
+## Two ways to use a page
+
+- **Explore:** step through at your own pace, or press Play and watch.
+- **Learn:** the page stops at decisions and asks you which line runs next. Click the line you expect.
+
+You can switch between them at the top of the page. There are four lessons: linear search, binary search, bubble sort
+and factorial. Each one ends with a small change to think about.
+
+You can also use the keyboard: left and right arrows to step, space to play or pause.
+
+## What to know before you start
+
+- **Not all of C works yet.** Numbers, arrays, loops, `if`, `switch` and functions do. `#include`, pointers and structs
+  do not. Here is [the full list](https://sayak-brm.github.io/struixLang/docs/struixCC).
+- **Print with `PRINT(value)`** instead of `printf`.
+- **Long programs are cut off** after 2,000 steps. Add `--max-steps 5000` to see more.
+- **Your program really runs on your computer** when you make a page, so only use code you trust. Opening a finished
+  page does not run it again.
+
+## More options
+
+| add this | to do this |
 |---|---|
-| `python struixViz.py program.c --open` | A page for your own C program |
-| `python struixViz.py program.sx --open` | A page for a struixLang program |
-| `python struixViz.py program.c --learn` | The same, starting with prediction questions |
-| `python struixViz.py program.c --input numbers.txt` | Gives the program the lines of a file as input |
-| `python struixViz.py --lesson binary-search` | One lesson: `linear-search`, `binary-search`, `bubble-sort` or `factorial` |
-| `python struixViz.py program.c --json` | The recorded steps as JSON |
+| `--learn` | Start the page in Learn mode |
+| `--input numbers.txt` | Give your program input from a file. Read each line with `INPUT()` |
+| `-o page.html` | Choose the name of the page |
 
-Pages are written to the current folder as `<name>.viz.html`, or to the file after `-o`.
-Keys: arrows step, space plays, Home and End jump.
+To make just one lesson, run `python struixViz.py --lesson binary-search --open`.
 
-**Making a page runs the program on your computer**, so only use programs that you trust. Opening a page does not.
+## Want to help?
 
-## Limits
-
-- C programs can use what [struixCC supports](https://sayak-brm.github.io/struixLang/docs/struixCC): no `#include`,
-  pointers or structs yet. Print with `PRINT(value)`.
-- Recording stops after 2,000 steps. Change this with `--max-steps`.
-- Input is given before the run, not typed into the page.
-- To run a changed program, edit the file and make the page again.
-- A `char` variable is shown as its number. `char` arrays are shown as text.
-
-## How it works
-
-1. struixCC compiles the program with step markers (`compile(code, trace=True)`).
-2. `struixviz/tracer.py` runs it and records the state before every line or word.
-3. `struixviz/page.py` puts the steps into the page in `struixviz/viewer`, which draws each step on its own. So going
-   back needs no support from the interpreter.
-
-A lesson is a folder in `lessons` with `lesson.json`, `program.c` and `changed.c`.
-
-To use another checkout of struixLang than the submodule, set the environment variable `STRUIXLANG` to its folder.
-
-## Tests
+Run the tests before you send a change:
 
 ```sh
 python tests/test_tracer.py
-python -m pip install playwright && python -m playwright install chromium
+python -m pip install playwright
+python -m playwright install chromium
 python tests/test_pages.py
 ```
 
+A lesson is a folder in `lessons` with a program, a changed version of it and a `lesson.json` with the text.
+
 ## Licence
 
-Copyright 2026 Sayak Brahmachari. Licensed under the [Apache License 2.0](LICENSE).
+Copyright 2026 Sayak Brahmachari. Free to use under the [Apache License 2.0](LICENSE).
