@@ -27,6 +27,8 @@ If you see "struixLang was not found", run `git submodule update --init` and try
 Save this as `hello.c`, or use your own file:
 
 ```c
+#include <stdio.h>
+
 int main() {
     int numbers[4] = {3, 8, 2, 5};
     int largest = numbers[0];
@@ -35,7 +37,7 @@ int main() {
             largest = numbers[i];
         }
     }
-    PRINT(largest);
+    printf("%d\n", largest);
     return 0;
 }
 ```
@@ -62,9 +64,10 @@ You can also use the keyboard: left and right arrows to step, space to play or p
 
 ## What to know before you start
 
-- **Not all of C works yet.** Numbers, arrays, loops, `if`, `switch` and functions do. `#include`, pointers and structs
-  do not. Here is [the full list](https://sayak-brm.github.io/struixLang/docs/struixCC).
-- **Print with `PRINT(value)`** instead of `printf`.
+- **Not all of C works yet.** Numbers, arrays, loops, `if`, `switch`, functions and common ones like `printf` do.
+  Structs, `malloc`, `scanf`, and `*` and `&` for pointers do not. Here is
+  [the full list](https://sayak-brm.github.io/struixLang/docs/struixCC).
+- **The page shows one file.** You can `#include` your own header, but code inside it runs without being shown.
 - **Long programs are cut off** after 2,000 steps. Add `--max-steps 5000` to see more.
 - **Your program really runs on your computer** when you make a page, so only use code you trust. Opening a finished
   page does not run it again.

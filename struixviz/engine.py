@@ -27,8 +27,8 @@ def load():
         import struixCC
         from struixLang import struixTerp
     except ModuleNotFoundError as e:
-        if e.name != 'pycparser':
+        if e.name not in ('pcpp', 'pycparser'):
             raise
-        raise EngineError("pycparser is not installed.\nRun: python -m pip install -r requirements.txt") from e
-    if not hasattr(struixTerp, 'Observer') or not hasattr(struixCC, 'TraceInfo'):
-        raise EngineError(f"struixLang in {root} is too old: it has no trace hooks.")
+        raise EngineError(f"{e.name} is not installed.\nRun: python -m pip install -r requirements.txt") from e
+    if not hasattr(struixTerp, 'Observer') or not hasattr(struixCC.StruixCC, 'compile_files'):
+        raise EngineError(f"struixLang in {root} is too old.\nRun: git submodule update --init")

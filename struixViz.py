@@ -48,7 +48,7 @@ def make(args):
     stdin = page.read(args.input) if args.input else ''
     max_steps = args.max_steps or MAX_STEPS
     if args.json:
-        trace = trace_program(page.read(args.file), language_of(name), name, stdin, max_steps)
+        trace = trace_program(page.read(args.file), language_of(name), name, stdin, max_steps, args.file)
         text = json.dumps(trace, ensure_ascii=False, indent=1) + '\n'
     else:
         text = page.program_page(args.file, args.learn, stdin, max_steps)

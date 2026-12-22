@@ -278,21 +278,23 @@ class CTracer(Tracer):
 
     language = 'c'
 
-    def __init__(self, code, max_steps=MAX_STEPS):
+    def __init__(self, code, max_steps=MAX_STEPS, path=None):
         super().__init__(code, max_steps)
         compiler = StruixCC()
         errors = io.StringIO()
         try:
             with contextlib.redirect_stderr(errors):
-                self.compiled = compiler.compile(code, trace=True)
+                self.compiled = compiler.compile(code, filename=path, trace=True)
         except CompilationError as e:
             raise TraceError(str(e)) from None
-        main = compiler.functions.get('main')
+        main = compiler.linked_functions.get('main')
         if main is None or not main.is_defined:
             raise TraceError("The program has no function 'main'.")
         if main.param_types:
             raise TraceError("Parameters of 'main' are not supported.")
         self.info = compiler.trace
+        # Steps in headers are not shown, as the page only has the code of one file
+        self.main_file = next(step['file'] for step in self.info.steps if step['function'] == 'main')
         self.globals = []
         self.terp.addWords({'V.STEP': self.step})
 
@@ -311,6 +313,9 @@ class CTracer(Tracer):
         """The word V.STEP, which the compiler puts before each statement."""
         number = terp.stack.pop()
         step = self.info.steps[number]
+        if step['file'] != self.main_file:
+            self.frames[-1].is_visible = False
+            return
         self.frames[-1].line = step['line']
         self.frames[-1].scope = step['variables']
         self.record('call' if step['kind'] == 'call' else 'line', step=number)
@@ -415,7 +420,10 @@ def type_name(value_type):
         suffix += f"[{value_type[2] if value_type[2] is not None else ''}]"
         value_type = value_type[1]
     if isinstance(value_type, tuple):
-        return f'{type_name(value_type[1])} *{suffix}'
+        element = value_type[1]
+        if isinstance(element, tuple) and element[0] == 'array':  # A pointer to the rows of a grid
+            return type_name(element).replace('[', ' (*)[', 1) + suffix
+        return f"{type_name(element)} *{suffix}"
     return f'{value_type}{suffix}'
 
 
@@ -462,7 +470,8 @@ def language_of(filename):
     return extension
 
 
-def trace_program(code, language, name, stdin='', max_steps=MAX_STEPS):
-    """Run a program and return its trace."""
-    tracer = {'c': CTracer, 'sx': SxTracer}[language](code.replace('\r\n', '\n'), max_steps)
+def trace_program(code, language, name, stdin='', max_steps=MAX_STEPS, path=None):
+    """Run a program and return its trace. The path of a C file is needed to find its headers."""
+    code = code.replace('\r\n', '\n')
+    tracer = CTracer(code, max_steps, path) if language == 'c' else SxTracer(code, max_steps)
     return tracer.trace(name, stdin)

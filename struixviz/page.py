@@ -14,7 +14,7 @@ EXAMPLES = os.path.join(engine.REPOSITORY, 'examples')
 
 def read(*path):
     """Return the text of a file."""
-    with open(os.path.join(*path), encoding='utf-8') as file:
+    with open(os.path.join(*path), encoding='utf-8-sig') as file:
         return file.read()
 
 
@@ -57,7 +57,7 @@ def make_page(title, programs, lesson=None, learn=False):
 def program_page(path, learn=False, stdin='', max_steps=MAX_STEPS):
     """Build the page for a program file."""
     name = os.path.basename(path)
-    trace = trace_program(read(path), language_of(name), name, stdin, max_steps)
+    trace = trace_program(read(path), language_of(name), name, stdin, max_steps, path)
     return make_page(name, [{'label': name, **trace}], learn=learn)
 
 

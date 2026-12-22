@@ -122,6 +122,33 @@ class CTraceTest(unittest.TestCase):
         found = lesson('bubble-sort')['markers']['sort']['a']
         self.assertEqual(found, {'dimensions': [['j']], 'range': None})
 
+    def test_printf(self):
+        result = trace('#include <stdio.h>\nint main() {\nprintf("%d and ", 1);\nputs("two");\nreturn 0;\n}')
+        self.assertEqual(''.join(step.get('printed', '') for step in result['steps']), '1 and two\n')
+        self.assertEqual(lines(result), [2, 3, 4, 5])
+
+    def test_header_code_is_not_shown(self):
+        with tempfile.TemporaryDirectory() as folder:
+            page.write(os.path.join(folder, 'twice.h'), '\n\nint twice(int x) {\nint y = 2 * x;\nreturn y;\n}\n')
+            code = '#include "twice.h"\n/* two\nlines */\nint main() {\nint z = twice(4);\nreturn z;\n}'
+            result = trace(code, path=os.path.join(folder, 'main.c'))
+        self.assertEqual(lines(result), [4, 5, 6])
+        self.assertEqual({call['function'] for call in result['calls']}, {'main'})
+        self.assertEqual(result['steps'][-1]['value'], 8)
+        self.assertNotIn(os.path.basename(folder), json.dumps(result))
+
+    def test_exit(self):
+        steps = trace('#include <stdlib.h>\nint main() { exit(3); return 0; }')['steps']
+        self.assertEqual(steps[-1]['event'], 'end')
+
+    def test_types(self):
+        result = trace('int f(int a[], int g[][3], char s[], int *p) { return 0; }\n'
+                       'int main() { int a[2]; int g[2][3]; float m[4]; return f(a, g, "x", a); }')
+        types = {name: variable['type'] for name, variable in result['variables']['f'].items()}
+        self.assertEqual(types, {'a': 'int *', 'g': 'int (*)[3]', 's': 'char *', 'p': 'int *'})
+        types = {name: variable['type'] for name, variable in result['variables']['main'].items()}
+        self.assertEqual(types, {'a': 'int[2]', 'g': 'int[2][3]', 'm': 'float[4]'})
+
     def test_rejected_programs(self):
         for code, message in (('int main() { return b; }', "Undefined variable 'b'"),
                               ('int f() { return 1; }', "no function 'main'"),
@@ -188,7 +215,7 @@ class CommandLineTest(unittest.TestCase):
             self.assertEqual(json.loads(page.read(folder, 'a.trace.json'))['steps'][-1]['value'], 5)
             result = self.run_viz(folder, 'bad.c')
             self.assertEqual(result.returncode, 1)
-            self.assertIn("Undefined variable 'b' (line 1)", result.stderr)
+            self.assertIn("Undefined variable 'b' (bad.c, line 1)", result.stderr)
             for args in (['missing.c'], ['a.txt'], ['--lesson', 'none']):
                 result = self.run_viz(folder, *args)
                 self.assertEqual(result.returncode, 1, args)
