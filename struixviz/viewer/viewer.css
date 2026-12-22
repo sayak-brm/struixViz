@@ -172,6 +172,13 @@ main { flex: 1; padding: 0 20px 20px; }
 .diagram .running text { color: var(--on-main); font-weight: 600; }
 .diagram .waiting rect { stroke: var(--main); stroke-width: 2.5; }
 .diagram .done rect { fill: var(--ran); }
+.diagram .set rect { fill: var(--write-back); stroke: var(--write); stroke-width: 3; }
+.diagram .used rect { stroke: var(--read); stroke-width: 3; }
+.diagram line.used { stroke: var(--read); stroke-width: 4; }
+.diagram line.missing { stroke: var(--read); stroke-width: 2; stroke-dasharray: 4 6; }
+.diagram polygon { fill: var(--soft); }
+.diagram polygon.used { fill: var(--read); }
+.diagram .above { font-size: 13px; font-weight: 600; color: var(--main); stroke: var(--page); stroke-width: 5; paint-order: stroke; }
 
 .growth { border-collapse: collapse; }
 .growth th, .growth td { padding: 2px 16px 2px 0; text-align: right; font-variant-numeric: tabular-nums; }

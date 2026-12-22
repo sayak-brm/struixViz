@@ -1,0 +1,15 @@
+{
+  "order": 14,
+  "topic": "Graphs",
+  "title": "Breadth-first search",
+  "goal": "Visit a graph in rings around the start, and explain what the queue is for.",
+  "intro": [
+    "The table edges has a 1 where two nodes are connected. The graph above it shows the same connections.",
+    "The queue holds nodes that have been found but not looked at yet. The program takes one node from the front and adds its new neighbours at the rear.",
+    "A tick shows that a node has been found. The blue line is the connection that was just checked. It is dotted if there is none."
+  ],
+  "change": {
+    "task": "In the changed program, nodes 2 and 4 are not connected. Which nodes will it print? Decide first, then choose Changed at the top and check.",
+    "answer": "It prints 0 1 2 3. The nodes 4 and 5 are still connected to each other, but no path leads to them from node 0. So the search also answers the question: which nodes can be reached?"
+  }
+}

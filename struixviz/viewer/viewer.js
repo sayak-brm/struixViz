@@ -5,6 +5,8 @@ const DATA = JSON.parse(document.getElementById('data').textContent);
 const QUESTIONS_PER_CONDITION = 4;
 const QUESTIONS_PER_CELL_LINE = 2;
 const CALLS_IN_TREE = 64;
+const CELLS_IN_TREE = 31;
+const NODES_IN_GRAPH = 12;
 const byId = id => document.getElementById(id);
 for (const program of DATA.programs) {
   for (const step of program.steps) step.frames = step.frames.map(index => program.calls[index]);
@@ -131,15 +133,20 @@ function markersOf(step, block, names) {
   const none = {dimensions: [], range: trace.language === 'c' ? viewedRange(step, block) : null};
   if (!frame) return none;
   const known = trace.markers[frame.function] || {};
+  const shared = trace.markers[''] || {};
   const array = names.find(entry => known[entry.name] && (entry.functionName === frame.function || !entry.functionName));
-  if (!array) return none;
+  const global = names.find(entry => !entry.functionName && shared[entry.name]);
+  if (!array && !global) return none;
   const values = {...step.globals, ...frame.variables};
   const place = name => ({label: describeVariable(name, frame.function).name, index: values[name]});
   const isSet = marker => typeof marker.index === 'number';
-  const info = known[array.name];
+  const info = array ? known[array.name] : {dimensions: [], range: null};
+  const everywhere = global ? shared[global.name].dimensions : [];
+  const dimensions = Array.from({length: Math.max(info.dimensions.length, everywhere.length)},
+    (_, index) => [...new Set([...info.dimensions[index] || [], ...everywhere[index] || []])]);
   const range = info.range && info.range.map(place);
   return {
-    dimensions: info.dimensions.map(names => names.map(place).filter(isSet)),
+    dimensions: dimensions.map(names => names.map(place).filter(isSet)),
     range: range && range.every(isSet) ? range : none.range
   };
 }
@@ -273,7 +280,78 @@ function drawArray(step, block, names) {
   title.append(' ', make('small', '', details.filter(Boolean).join(', ')));
   const markers = markersOf(step, block, names);
   const isGrid = items.length > 0 && items.every(isReference);
-  return make('div', 'array', title, ...(isGrid ? drawGrid : drawCells)(step, block, items, markers, first && first.isText));
+  const views = trace.language === 'c' ? diagramsOf(step, block, items, names, markers) : [];
+  return make('div', 'array', title, ...views, ...(isGrid ? drawGrid : drawCells)(step, block, items, markers, first && first.isText).filter(Boolean));
+}
+
+/** Draws the tree and graph views of an array. */
+function diagramsOf(step, block, items, names, markers) {
+  const diagrams = [];
+  for (const {kind, arguments: [array, other]} of trace.views) {
+    if (kind === 'range' || !names.some(entry => entry.functionName === array[0] && entry.name === array[1])) continue;
+    const frame = array[0] ? step.frames.filter(call => call.function === array[0]).pop() : topFrame(step);
+    const value = other && frame ? valueIn(step, frame, other) : null;
+    if (kind === 'tree' && typeof value === 'number') diagrams.push(drawTree(step, block, items.slice(0, Math.max(0, value)), markers.dimensions[0] || []));
+    if (kind === 'graph' && items.every(isReference) && items.length <= NODES_IN_GRAPH) {
+      diagrams.push(drawGraph(step, items, isReference(value || null) ? content(step, value.ref) : [], markers));
+    }
+  }
+  return diagrams.filter(Boolean);
+}
+
+/** Lists the names of the markers at a place, separated by commas. */
+const markersAt = (places, index) => [...new Set(places.filter(place => place.index === index).map(place => place.label))].join(', ');
+
+/** Draws an array as a binary tree: the children of cell i are the cells 2i + 1 and 2i + 2. */
+function drawTree(step, block, items, places) {
+  if (!items.length || items.length > CELLS_IN_TREE) return null;
+  const depth = Math.floor(Math.log2(items.length)) + 1;
+  const width = 2 ** (depth - 1) * 76;
+  const boxes = items.map((item, index) => {
+    const level = Math.floor(Math.log2(index + 1));
+    const spacing = width / 2 ** level;
+    const written = accessOf(step.writes, block, index);
+    const read = accessOf(step.reads, block, index);
+    return {x: (index + 1 - 2 ** level + .5) * spacing, y: 40 + level * 76, width: 56, label: show(item, step),
+      detail: `cell ${index}`, above: markersAt(places, index), className: written ? 'set' : read ? 'used' : ''};
+  });
+  const text = boxes.map(box => `${box.detail}: ${box.label}${box.above ? ` (${box.above})` : ''}`).join(', ');
+  return drawDiagram(`Tree. ${text}`, boxes, boxes.slice(1).map((box, index) => [boxes[Math.floor(index / 2)], box]),
+    {width, height: depth * 76});
+}
+
+/** Draws a square matrix as a graph: an edge where a cell is not 0. The nodes are on a circle. */
+function drawGraph(step, rows, visited, markers) {
+  const count = rows.length;
+  const links = rows.map(row => content(step, row.ref));
+  if (links.some(row => row.length !== count)) return null;
+  const radius = Math.max(90, count * 24);
+  const middle = {x: radius + 60, y: radius + 48};
+  const [fromPlaces = [], toPlaces = []] = markers.dimensions;
+  const boxes = links.map((_, index) => {
+    const angle = 2 * Math.PI * index / count - Math.PI / 2;
+    const isVisited = numberOf(visited[index] === undefined ? null : visited[index]) > 0;
+    const isHere = fromPlaces.some(place => place.index === index);
+    return {x: middle.x + radius * Math.cos(angle), y: middle.y + radius * Math.sin(angle), width: 44, label: String(index),
+      detail: isVisited ? '✓' : '', above: markersAt([...fromPlaces, ...toPlaces], index),
+      className: isHere ? 'running' : isVisited ? 'done' : ''};
+  });
+  const lines = [];
+  for (let from = 0; from < count; from++) {
+    for (let to = 0; to < count; to++) {
+      const isRead = accessOf(step.reads, rows[from].ref, to);
+      const isEdge = numberOf(links[from][to]) !== 0;
+      const isTwoWay = isEdge && numberOf(links[to][from]) !== 0;
+      if (from === to || !(isEdge || isRead)) continue;
+      if (isTwoWay && from > to && !isRead) continue;
+      lines.push([boxes[from], boxes[to], isRead ? isEdge ? 'used' : 'missing' : '', isEdge && !isTwoWay]);
+    }
+  }
+  lines.sort((a, b) => a[2].length - b[2].length);  // The edge that was just read goes on top
+  const edges = lines.filter(line => line[2] !== 'missing').map(([from, to]) => `${from.label} to ${to.label}`);
+  const nodes = boxes.map(box => box.label + (box.detail ? ' visited' : '') + (box.above ? ` (${box.above})` : ''));
+  return drawDiagram(`Graph. Nodes: ${nodes.join(', ')}. Edges: ${edges.join(', ')}`, boxes, lines,
+    {width: 2 * middle.x, height: 2 * middle.y});
 }
 
 function drawCells(step, block, items, markers, isText) {
@@ -367,7 +445,10 @@ function drawFrames(step, previous) {
     ...calls, ...panels);
 }
 
-/** Draws boxes connected by lines. A box has x and y of its centre, a label, an optional detail and a class. */
+/**
+ * Draws boxes connected by lines. A box has x and y of its centre, a label, a class, and optional
+ * texts inside (detail) and above it. A line has two boxes, a class and whether it is an arrow.
+ */
 function drawDiagram(description, boxes, lines, size) {
   const svg = (tag, attributes, ...children) => {
     const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
@@ -376,11 +457,20 @@ function drawDiagram(description, boxes, lines, size) {
     return element;
   };
   return make('div', 'diagram', svg('svg', {width: size.width, height: size.height, role: 'img', 'aria-label': description},
-    ...lines.map(([from, to]) => svg('line', {x1: from.x, y1: from.y, x2: to.x, y2: to.y})),
+    ...lines.flatMap(([from, to, className = '', isArrow]) => {
+      const line = svg('line', {x1: from.x, y1: from.y, x2: to.x, y2: to.y, class: className});
+      if (!isArrow) return [line];
+      const length = Math.hypot(to.x - from.x, to.y - from.y);
+      const [dx, dy] = [(to.x - from.x) / length, (to.y - from.y) / length];
+      const [x, y] = [to.x - dx * 32, to.y - dy * 32];  // Just outside the box
+      const corners = [[x, y], [x - dx * 11 - dy * 5, y - dy * 11 + dx * 5], [x - dx * 11 + dy * 5, y - dy * 11 - dx * 5]];
+      return [line, svg('polygon', {points: corners.join(' '), class: className})];
+    }),
     ...boxes.map(box => svg('g', {class: box.className},
       svg('rect', {x: box.x - box.width / 2, y: box.y - 20, width: box.width, height: 40, rx: 6}),
       svg('text', {x: box.x, y: box.y + (box.detail ? -3 : 5)}, box.label),
-      ...(box.detail ? [svg('text', {x: box.x, y: box.y + 13, class: 'detail'}, box.detail)] : [])))));
+      ...(box.detail ? [svg('text', {x: box.x, y: box.y + 13, class: 'detail'}, box.detail)] : []))),
+    ...boxes.filter(box => box.above).map(box => svg('text', {x: box.x, y: box.y - 26, class: 'above'}, box.above))));
 }
 
 /**

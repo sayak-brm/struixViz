@@ -191,10 +191,15 @@ class LessonTest(unittest.TestCase):
         expected = {'linear-search': ('3', '-1'), 'binary-search': ('6', '-1'),
                     'bubble-sort': ('1 2 3 4 5', '1 2 3 4 5'), 'selection-sort': ('1 2 3 4 5', '5 4 3 2 1'),
                     'insertion-sort': ('1 2 3 4 5', '1 2 3 4 5'), 'factorial': ('24', ''), 'fibonacci': ('3', '5'),
-                    'merge-sort': ('1 2 3 4 5 6', '1 2 3 4 5 6'), 'quicksort': ('1 2 3 4 5 6', '1 2 3 4 5 6')}
+                    'merge-sort': ('1 2 3 4 5 6', '1 2 3 4 5 6'), 'quicksort': ('1 2 3 4 5 6', '1 2 3 4 5 6'),
+                    'stack': ('5 6 8 3', '5'), 'queue': ('3 8 5 6', '3 8'), 'circular-queue': ('3 8 5 6 7', 'full 3 8 5 6'),
+                    'heap': ('1', '1 3 4 5 8'), 'breadth-first-search': ('0 1 2 3 4 5', '0 1 2 3'),
+                    'depth-first-search': ('0 1 3 2 4 5', None)}
         self.assertEqual(set(page.lesson_ids()), set(expected))
         for name, outputs in expected.items():
             for file, output in zip(('program.c', 'changed.c'), outputs):
+                if output is None:
+                    continue  # Prints until it stops with an error
                 with self.subTest(name=name, file=file):
                     steps = lesson(name, file)['steps']
                     self.assertEqual(''.join(step.get('printed', '') for step in steps).split(), output.split())
@@ -211,6 +216,11 @@ class LessonTest(unittest.TestCase):
                 ('merge-sort', 'reads', 58, 72), ('quicksort', 'reads', 30, 61)):
             with self.subTest(name):
                 self.assertEqual((count(name, 'program.c', what), count(name, 'changed.c', what)), (original, changed))
+
+    def test_errors_in_answers(self):
+        for name, message in (('stack', 'Index 4 is outside'), ('queue', 'Index 4 is outside'),
+                              ('depth-first-search', 'Too many nested calls')):
+            self.assertIn(message, lesson(name, 'changed.c')['steps'][-1]['message'])
 
     def test_growth(self):
         self.assertEqual(page.measure_growth('linear-search', {'measure': 'reads', 'sizes': [4, 32]}), [[4, 4], [32, 32]])
@@ -233,6 +243,14 @@ class ViewTest(unittest.TestCase):
                                 ('range a low high', "Line 2: .*unknown variable 'low'")):
             with self.subTest(pragma), self.assertRaisesRegex(TraceError, message):
                 trace(f'int main() {{\n#pragma viz {pragma}\nint a[2]; return 0; }}')
+
+    def test_tree_and_graph(self):
+        self.assertEqual(lesson('heap')['views'], [{'kind': 'tree', 'arguments': [['main', 'heap'], ['main', 'size']]}])
+        self.assertEqual(lesson('breadth-first-search')['views'], [{'kind': 'graph', 'arguments': [['', 'edges'], ['', 'visited']]}])
+
+    def test_global_markers(self):
+        self.assertEqual(lesson('queue')['markers']['']['items']['dimensions'], [['rear', 'front']])
+        self.assertEqual(lesson('breadth-first-search')['markers']['']['edges']['dimensions'], [[], []])
 
     def test_functions_with_a_result(self):
         self.assertEqual(lesson('merge-sort')['returns'], {'merge': False, 'sort': False, 'main': True})

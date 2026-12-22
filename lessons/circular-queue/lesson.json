@@ -1,0 +1,14 @@
+{
+  "order": 12,
+  "topic": "Stacks and queues",
+  "title": "Circular queue",
+  "goal": "Use every cell of the array again and again, and explain what % 4 does.",
+  "intro": [
+    "After cell 3 comes cell 0. The calculation (rear + 1) % 4 gives 1, 2, 3 and then 0, so both markers go around in a circle.",
+    "When front and rear are at the same cell, the queue is either empty or full. The variable count tells which."
+  ],
+  "change": {
+    "task": "The changed program puts in five values before it takes any out. What will it print? Decide first, then choose Changed at the top and check.",
+    "answer": "It prints full, then 3, 8, 5 and 6. After four values, count is 4, so put refuses the 7. No value is lost without a message, and nothing is written outside the array."
+  }
+}

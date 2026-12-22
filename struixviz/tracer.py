@@ -490,10 +490,25 @@ def find_markers(info):
                              if pair[0] in bounds and pair[1] in bounds), None)
             markers[function][array] = {'dimensions': [dimensions[0] + bounds, *dimensions[1:]],
                                         'range': searched}
+    # A global position in a global array, such as the top of a stack, matters in every function
+    shared = markers.setdefault('', {})
+    known = info.variables['']
+    for function, arrays in list(markers.items()):
+        for array, found in arrays.items():
+            if function and array in known:
+                dimensions = shared.setdefault(array, {'dimensions': [], 'range': None})['dimensions']
+                for dimension, names in enumerate(found['dimensions']):
+                    if dimension == len(dimensions):
+                        dimensions.append([])
+                    dimensions[dimension] += [name for name in names if name in known and name not in dimensions[dimension]]
     return markers
 
 
-VIEWS = {'range': 3}  # Number of names after each kind of view
+VIEWS = {  # The form of each kind of view, and its possible numbers of names
+    'range': ('range <array> <low> <high>', (3,)),
+    'tree': ('tree <array> <size>', (2,)),
+    'graph': ('graph <matrix>, optionally followed by <visited>', (1, 2))
+}
 
 
 def find_views(code, info, main_file):
@@ -501,6 +516,8 @@ def find_views(code, info, main_file):
     Read the lines '#pragma viz <kind> <names>', which say how to draw an array.
 
     'range a low high' shows which cells of the array a function works on.
+    'tree a size' draws the first cells of an array as a binary tree, as in a heap.
+    'graph edges visited' draws a square matrix as a graph, with the visited nodes marked.
 
     Returns:
         list: For each view, a dict with the kind, the array and the other arguments. A
@@ -514,8 +531,9 @@ def find_views(code, info, main_file):
         if not match:
             continue
         kind, *names = re.sub(r'//.*|/\*.*?\*/', '', match.group(1)).split() or ['']
-        if VIEWS.get(kind) != len(names):
-            raise TraceError(f"Line {number}: expected '#pragma viz range <array> <low> <high>'.")
+        forms, counts = VIEWS.get(kind, (' or '.join(VIEWS), ()))
+        if len(names) not in counts:
+            raise TraceError(f"Line {number}: expected '#pragma viz {forms}'.")
         function = ([''] + [name for start, name in starts if start <= number])[-1]
         views.append({'kind': kind, 'arguments': [find_variable(name, function, info, number) for name in names]})
     return views
