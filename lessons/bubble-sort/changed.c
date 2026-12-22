@@ -1,3 +1,5 @@
+#include <stdio.h>
+
 void sort(int a[], int n) {
     for (int pass = 0; pass < n - 1; pass++) {
         for (int j = 0; j < n - 1 - pass; j++) {
@@ -14,7 +16,7 @@ int main() {
     int numbers[5] = {1, 2, 3, 4, 5};
     sort(numbers, 5);
     for (int i = 0; i < 5; i++) {
-        PRINT(numbers[i]);
+        printf("%d\n", numbers[i]);
     }
     return 0;
 }

@@ -77,7 +77,7 @@ You can also use the keyboard: left and right arrows to step, space to play or p
 | add this | to do this |
 |---|---|
 | `--learn` | Start the page in Learn mode |
-| `--input numbers.txt` | Give your program input from a file. Read each line with `INPUT()` |
+| `--input numbers.txt` | Give your program input from a file. Read each line with `INPUT()`, which needs `#include <struix.h>` |
 | `-o page.html` | Choose the name of the page |
 
 To make just one lesson, run `python struixViz.py --lesson binary-search --open`.

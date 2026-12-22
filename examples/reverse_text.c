@@ -1,3 +1,5 @@
+#include <stdio.h>
+
 int length(char text[]) {
     int count = 0;
     while (text[count] != 0) {
@@ -17,6 +19,6 @@ int main() {
         left++;
         right--;
     }
-    PRINT(word);
+    printf("%s\n", word);
     return 0;
 }

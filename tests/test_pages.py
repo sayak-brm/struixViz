@@ -100,7 +100,7 @@ class PageTest(unittest.TestCase):
 
     def test_binary_search_picture(self):
         tab = self.open('binary-search')
-        tab.evaluate("go(trace.steps.findIndex((s, i) => i > 12 && s.event === 'line' && position(s).line === 6))")
+        tab.evaluate("go(trace.steps.findIndex((s, i) => i > 12 && s.event === 'line' && position(s).line === 8))")
         self.assertEqual(tab.locator('.cell.outside').count(), 5)
         labels = {marker: tab.locator('.cell', has=tab.get_by_text(marker, exact=True)).locator('.index').inner_text()
                   for marker in ('low', 'mid', 'high')}
@@ -119,17 +119,17 @@ class PageTest(unittest.TestCase):
         before = tab.locator('#count').inner_text()
         tab.keyboard.press('ArrowRight')  # Does not give the answer away
         self.assertEqual(tab.locator('#count').inner_text(), before)
-        tab.locator('#code li').nth(2).click()
-        self.assertIn('Yes, line 3', tab.locator('#question').inner_text())
+        tab.locator('#code li').nth(4).click()
+        self.assertIn('Yes, line 5', tab.locator('#question').inner_text())
         self.assertIn('i = 0', tab.locator('#question').inner_text())
         tab.keyboard.press('Enter')
         self.assertFalse(tab.locator('#question').is_visible())
         to_question()
-        tab.locator('#code li').nth(3).press('Enter')
-        self.assertIn('Not line 4', tab.locator('#question').inner_text())
-        tab.locator('#code li').nth(6).click()
+        tab.locator('#code li').nth(5).press('Enter')
+        self.assertIn('Not line 6', tab.locator('#question').inner_text())
+        tab.locator('#code li').nth(8).click()
         text = tab.locator('#question').inner_text()
-        self.assertIn('It is line 2', text)
+        self.assertIn('It is line 4', text)
         self.assertIn('a[0] = 4', text)
         self.assertIn('Right first time: 1 of 2', text)
         self.assertEqual(self.errors, [])
@@ -147,6 +147,17 @@ class PageTest(unittest.TestCase):
         tab = self.open('example-squares-sx')
         self.assertFalse(tab.locator('#modes').is_visible())
         self.assertTrue(tab.locator('#stack').is_visible())
+
+    def test_function_named_like_a_word(self):
+        source = self.folder / 'words.c'
+        page.write(source, 'int SWAP(int a[]) { return a[0]; }\nint main() { int a[2]; return SWAP(a); }')
+        page.write(self.folder / 'words.html', page.program_page(str(source)))
+        tab = self.open('words')
+        self.assertIn('$', tab.evaluate("trace.calls.map(call => call.function).join()"))
+        for step in range(tab.evaluate('trace.steps.length')):
+            tab.evaluate(f'go({step})')
+            self.assertNotIn('$', tab.locator('.picture').inner_text())
+        self.assertIn('main returns', tab.locator('#story').inner_text())
 
     def test_play_and_bars(self):
         tab = self.open('bubble-sort')

@@ -1,3 +1,5 @@
+#include <stdio.h>
+
 int find(int a[], int n, int key) {
     for (int i = 0; i < n; i++) {
         if (a[i] == key) {
@@ -9,6 +11,6 @@ int find(int a[], int n, int key) {
 
 int main() {
     int numbers[6] = {4, 9, 2, 7, 5, 1};
-    PRINT(find(numbers, 6, 7));
+    printf("%d\n", find(numbers, 6, 7));
     return 0;
 }

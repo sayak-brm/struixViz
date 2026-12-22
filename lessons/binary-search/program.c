@@ -1,3 +1,5 @@
+#include <stdio.h>
+
 int find(int a[], int n, int key) {
     int low = 0;
     int high = n - 1;
@@ -17,6 +19,6 @@ int find(int a[], int n, int key) {
 
 int main() {
     int numbers[9] = {1, 3, 5, 9, 16, 20, 28, 31, 40};
-    PRINT(find(numbers, 9, 28));
+    printf("%d\n", find(numbers, 9, 28));
     return 0;
 }

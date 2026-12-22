@@ -1,3 +1,5 @@
+#include <stdio.h>
+
 int factorial(int n) {
     if (n <= 1) {
         return 1;
@@ -6,6 +8,6 @@ int factorial(int n) {
 }
 
 int main() {
-    PRINT(factorial(4));
+    printf("%d\n", factorial(4));
     return 0;
 }

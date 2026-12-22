@@ -35,10 +35,10 @@ class ExpectedStepsTest(unittest.TestCase):
 
     def test_binary_search(self):
         self.assertEqual(lines(lesson('binary-search')), [
-            18, 19, 20,             # main
-            1, 2, 3, 4, 5, 6, 9, 10,  # mid = 4: 16 is too small
-            4, 5, 6, 7,             # mid = 6: found
-            21])
+            20, 21, 22,                 # main
+            3, 4, 5, 6, 7, 8, 11, 12,   # mid = 4: 16 is too small
+            6, 7, 8, 9,                 # mid = 6: found
+            23])
 
     def test_bubble_sort(self):
         result = trace('int main() {\nint a[3] = {3, 1, 2};\nfor (int p = 0; p < 2; p++)\n'
@@ -53,7 +53,7 @@ class ExpectedStepsTest(unittest.TestCase):
 
     def test_factorial(self):
         result = lesson('factorial')
-        self.assertEqual(lines(result), [8, 9, 1, 2, 5, 1, 2, 5, 1, 2, 5, 1, 2, 3, 10])
+        self.assertEqual(lines(result), [10, 11, 3, 4, 7, 3, 4, 7, 3, 4, 7, 3, 4, 5, 12])
         deepest = next(step for step in result['steps'] if step['event'] == 'return')
         self.assertEqual(values(result, deepest, 'n'), [None, 4, 3, 2, 1])
         returned = [step['value'] for step in result['steps'] if step['event'] == 'return']
@@ -90,7 +90,7 @@ class CTraceTest(unittest.TestCase):
                               ('int x = 0; return 5 / x;', 'Division by zero'),
                               ('return INPUT();', 'more input')):
             with self.subTest(body):
-                last = trace(f'int main() {{ {body} }}')['steps'][-1]
+                last = trace(f'#include <struix.h>\nint main() {{ {body} }}')['steps'][-1]
                 self.assertEqual(last['event'], 'error')
                 self.assertIn(message, last['message'])
                 self.assertEqual(len(last['frames']), 1)
@@ -107,7 +107,7 @@ class CTraceTest(unittest.TestCase):
         self.assertNotIn('limit', trace('int main() { return 0; }', max_steps=3)['steps'][-1])
 
     def test_input_and_output(self):
-        result = trace('int main() { int x = INPUT(); PRINT(x * 2); return 0; }', stdin='21\n')
+        result = trace('#include <struix.h>\nint main() { int x = INPUT(); PRINT(x * 2); return 0; }', stdin='21\n')
         self.assertEqual(''.join(step.get('printed', '') for step in result['steps']), '42\n')
 
     def test_large_and_special_numbers(self):

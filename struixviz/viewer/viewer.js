@@ -26,6 +26,8 @@ function make(tag, className, ...children) {
 
 // Reading the trace
 
+/** Returns the C name of a function. The compiler adds $2 if a struixLang word has the same name. */
+const functionLabel = name => trace.language === 'c' ? name.replace(/\$\d+$/, '') : name;
 const position = step => step && step.step !== undefined ? trace.code_steps[step.step] : null;
 const topFrame = step => step.frames[step.frames.length - 1];
 const content = (step, number) => trace.contents[step.blocks[number]];
@@ -205,7 +207,7 @@ function drawStory(step, previous) {
     const line = trace.language === 'c' ? lineOf(step) : ran && ran.line;
     parts.push(line ? `Stopped at line ${line}. ` : 'Stopped. ', step.message);
   } else if (step.event === 'return') {
-    parts.push(code(frame.function), ' returns ', code(show(step.value, step)), '.');
+    parts.push(code(functionLabel(frame.function)), ' returns ', code(show(step.value, step)), '.');
     if (current === trace.steps.length - 1) parts.push(' The program ends.');
   } else if (step.event === 'end') {
     parts.push('The program ends.');
@@ -213,7 +215,7 @@ function drawStory(step, previous) {
     if (ran) parts.push(code(ran.text), ' ran. ');
     parts.push('Next: ', code(place.text));
   } else if (step.event === 'call') {
-    parts.push(code(frame.function), ' starts');
+    parts.push(code(functionLabel(frame.function)), ' starts');
     const given = Object.entries(frame.variables);
     given.forEach(([name, value], index) => {
       const known = describeVariable(name, frame.function);
@@ -237,8 +239,8 @@ function drawArray(step, block, names) {
   const first = names[0];
   const title = make('h3', '', first ? first.label : 'list on the stack');
   const others = [...new Set(names.slice(1).filter(entry => entry.functionName !== first.functionName || entry.label !== first.label)
-    .map(entry => entry.functionName ? `${entry.label} in ${entry.functionName}` : entry.label))];
-  const details = [first && first.functionName ? `in ${first.functionName}` : '', others.length ? `same array as ${others.join(', ')}` : ''];
+    .map(entry => entry.functionName ? `${entry.label} in ${functionLabel(entry.functionName)}` : entry.label))];
+  const details = [first && first.functionName ? `in ${functionLabel(first.functionName)}` : '', others.length ? `same array as ${others.join(', ')}` : ''];
   title.append(' ', make('small', '', details.filter(Boolean).join(', ')));
   const markers = markersOf(step, names);
   const isGrid = items.length > 0 && items.every(isReference);
@@ -329,7 +331,7 @@ function drawFrames(step, previous) {
     const before = previous && previous.frames[depth] && previous.frames[depth].function === frame.function
       ? previous.frames[depth].variables : {};
     const note = isCurrent ? 'running' : frame.line ? `waiting at line ${frame.line}` : 'waiting';
-    return make('div', isCurrent ? 'frame current' : 'frame', make('h3', '', frame.function, ' ', make('small', '', note)),
+    return make('div', isCurrent ? 'frame current' : 'frame', make('h3', '', functionLabel(frame.function), ' ', make('small', '', note)),
       drawVariables(frame.variables, frame.function, step, before, previous));
   }).reverse();
   byId('frames').replaceChildren(...(calls.length || panels.length ? [make('h2', '', calls.length ? 'Calls and variables' : 'Variables')] : []),
