@@ -227,6 +227,31 @@ class PageTest(unittest.TestCase):
         self.assertEqual(tab.locator('.diagram line.used').count(), 1)
         self.assertIn('0 to 1', tab.locator('.diagram svg').get_attribute('aria-label'))
 
+    def make(self, code):
+        """Open the page of a program."""
+        source = self.folder / 'made.c'
+        page.write(source, code)
+        page.write(self.folder / 'made.html', page.program_page(str(source)))
+        return self.open('made')
+
+    def test_loop_in_graph(self):
+        tab = self.make('int main() {\nint e[2][2] = {{1, 1}, {1, 0}};\n#pragma viz graph e\nint x = e[0][0];\nreturn x;\n}')
+        tab.evaluate('go(3)')
+        self.assertEqual((tab.locator('.diagram path.used').count(), tab.locator('.diagram line').count()), (1, 1))
+        self.assertIn('0 to 0', tab.locator('.diagram svg').get_attribute('aria-label'))
+
+    def test_names_that_javascript_knows(self):
+        tab = self.make('int toString;\nint constructor(int __proto__[], int valueOf) { return __proto__[valueOf]; }\n'
+                        'int main() { int constructor2[2] = {1, 2}; int hasOwnProperty = 1; int x[1];\n'
+                        'return constructor(constructor2, hasOwnProperty); }')
+        for step in range(tab.evaluate('trace.steps.length')):
+            tab.evaluate(f'go({step})')
+            self.assertNotRegex(tab.locator('main').inner_text(), 'function|native|undefined|object')
+        self.assertEqual(self.errors, [])
+        tab = self.make('int main() { int constructor[2]; constructor[0] = 1; return constructor[0]; }')
+        tab.evaluate('go(3)')
+        self.assertEqual(tab.locator('.array h3').inner_text(), 'constructor in main')
+
     def test_one_way_edges(self):
         source = self.folder / 'arrows.c'
         page.write(source, 'int main() {\nint e[3][3] = {{0, 1, 0}, {0, 0, 1}, {0, 1, 0}};\n#pragma viz graph e\nreturn e[0][1];\n}')

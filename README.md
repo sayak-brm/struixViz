@@ -69,7 +69,8 @@ These lessons are ready to use:
 - **Heaps:** binary heap
 - **Graphs:** breadth-first search, depth-first search
 
-Each lesson ends with a small change to think about, and shows how the work grows when there is more data.
+Each lesson ends with a small change to think about. The lessons on searching, sorting, recursion and heaps also show
+how the work grows when there is more data.
 
 You can also use the keyboard: left and right arrows to step, space to play or pause.
 

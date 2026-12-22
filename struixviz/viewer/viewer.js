@@ -1,7 +1,11 @@
 'use strict';
 // The page is drawn from the current step alone, so going back and forward gives the same picture.
 
-const DATA = JSON.parse(document.getElementById('data').textContent);
+// The keys of many objects are C names. Without a prototype, a name such as constructor is only found if it is there.
+const merge = (...parts) => Object.assign(Object.create(null), ...parts);
+const NOTHING = Object.freeze(merge());
+const DATA = JSON.parse(document.getElementById('data').textContent,
+  (key, value) => value && typeof value === 'object' && !Array.isArray(value) ? merge(value) : value);
 const QUESTIONS_PER_CONDITION = 4;
 const QUESTIONS_PER_CELL_LINE = 2;
 const CALLS_IN_TREE = 64;
@@ -46,7 +50,7 @@ function lineOf(step) {
 }
 
 function describeVariable(name, functionName) {
-  const known = (trace.variables[functionName] || {})[name] || (trace.variables[''] || {})[name];
+  const known = (trace.variables[functionName] || NOTHING)[name] || (trace.variables[''] || NOTHING)[name];
   return known || {name, type: '', isText: false};
 }
 
@@ -132,12 +136,12 @@ function markersOf(step, block, names) {
   const frame = topFrame(step);
   const none = {dimensions: [], range: trace.language === 'c' ? viewedRange(step, block) : null};
   if (!frame) return none;
-  const known = trace.markers[frame.function] || {};
-  const shared = trace.markers[''] || {};
+  const known = trace.markers[frame.function] || NOTHING;
+  const shared = trace.markers[''] || NOTHING;
   const array = names.find(entry => known[entry.name] && (entry.functionName === frame.function || !entry.functionName));
   const global = names.find(entry => !entry.functionName && shared[entry.name]);
   if (!array && !global) return none;
-  const values = {...step.globals, ...frame.variables};
+  const values = merge(step.globals, frame.variables);
   const place = name => ({label: describeVariable(name, frame.function).name, index: values[name]});
   const isSet = marker => typeof marker.index === 'number';
   const info = array ? known[array.name] : {dimensions: [], range: null};
@@ -342,9 +346,9 @@ function drawGraph(step, rows, visited, markers) {
       const isRead = accessOf(step.reads, rows[from].ref, to);
       const isEdge = numberOf(links[from][to]) !== 0;
       const isTwoWay = isEdge && numberOf(links[to][from]) !== 0;
-      if (from === to || !(isEdge || isRead)) continue;
+      if (!(isEdge || isRead)) continue;
       if (isTwoWay && from > to && !isRead) continue;
-      lines.push([boxes[from], boxes[to], isRead ? isEdge ? 'used' : 'missing' : '', isEdge && !isTwoWay]);
+      lines.push([boxes[from], boxes[to], isRead ? isEdge ? 'used' : 'missing' : '', isEdge && !isTwoWay && from !== to]);
     }
   }
   lines.sort((a, b) => a[2].length - b[2].length);  // The edge that was just read goes on top
@@ -436,7 +440,7 @@ function drawFrames(step, previous) {
   const calls = step.frames.map((frame, depth) => {
     const isCurrent = depth === step.frames.length - 1;
     const before = previous && previous.frames[depth] && previous.frames[depth].function === frame.function
-      ? previous.frames[depth].variables : {};
+      ? previous.frames[depth].variables : NOTHING;
     const note = isCurrent ? 'running' : frame.line ? `waiting at line ${frame.line}` : 'waiting';
     return make('div', isCurrent ? 'frame current' : 'frame', make('h3', '', functionLabel(frame.function), ' ', make('small', '', note)),
       drawVariables(frame.variables, frame.function, step, before, previous));
@@ -458,6 +462,10 @@ function drawDiagram(description, boxes, lines, size) {
   };
   return make('div', 'diagram', svg('svg', {width: size.width, height: size.height, role: 'img', 'aria-label': description},
     ...lines.flatMap(([from, to, className = '', isArrow]) => {
+      if (from === to) {  // A loop at the side of the box
+        const [x, y] = [from.x + from.width / 2, from.y];
+        return [svg('path', {d: `M ${x - 4} ${y - 10} C ${x + 34} ${y - 26}, ${x + 34} ${y + 26}, ${x - 4} ${y + 10}`, class: className})];
+      }
       const line = svg('line', {x1: from.x, y1: from.y, x2: to.x, y2: to.y, class: className});
       if (!isArrow) return [line];
       const length = Math.hypot(to.x - from.x, to.y - from.y);
@@ -666,7 +674,7 @@ function valuesInCondition() {
   const text = position(step).text;
   const frame = topFrame(step);
   const values = [];
-  for (const [name, value] of Object.entries({...step.globals, ...frame.variables})) {
+  for (const [name, value] of Object.entries(merge(step.globals, frame.variables))) {
     const known = describeVariable(name, frame.function);
     if (!isReference(value) && new RegExp(`\\b${known.name}\\b`).test(text)) values.push(`${known.name} = ${show(value, step)}`);
   }

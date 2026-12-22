@@ -281,7 +281,7 @@ class CTracer(Tracer):
 
     def __init__(self, code, max_steps=MAX_STEPS, path=None):
         super().__init__(code, max_steps)
-        compiler = StruixCC()
+        compiler = ViewCompiler()
         errors = io.StringIO()
         try:
             with contextlib.redirect_stderr(errors):
@@ -297,7 +297,8 @@ class CTracer(Tracer):
         self.functions = {function.word: function for function in compiler.linked_functions.values()}
         # Steps in headers are not shown, as the page only has the code of one file
         self.main_file = next(step['file'] for step in self.info.steps if step['function'] == 'main')
-        self.views = find_views(code, self.info, self.main_file)
+        self.views = [{'kind': view['kind'], 'arguments': view['arguments']}
+                      for view in compiler.views if view['file'] == self.main_file]
         self.globals = []
         self.terp.addWords({'V.STEP': self.step})
 
@@ -511,41 +512,47 @@ VIEWS = {  # The form of each kind of view, and its possible numbers of names
 }
 
 
-def find_views(code, info, main_file):
+class ViewCompiler(StruixCC):
     """
-    Read the lines '#pragma viz <kind> <names>', which say how to draw an array.
+    Also reads the lines '#pragma viz <kind> <names>', which say how to draw an array.
 
     'range a low high' shows which cells of the array a function works on.
     'tree a size' draws the first cells of an array as a binary tree, as in a heap.
     'graph edges visited' draws a square matrix as a graph, with the visited nodes marked.
 
-    Returns:
-        list: For each view, a dict with the kind, the array and the other arguments. A
+    The names mean the variables that C code at the same place would use. The compiler
+    never sees lines that the preprocessor leaves out.
+
+    Attributes:
+        views (list): For each view, a dict with the file, the kind and the arguments. A
             variable is given as [function, name in the generated code].
     """
-    starts = sorted((step['line'], step['function']) for step in info.steps
-                    if step['kind'] == 'call' and step['file'] == main_file)
-    views = []
-    for number, line in enumerate(code.split('\n'), 1):
-        match = re.match(r'\s*#\s*pragma\s+viz\b(.*)', line)
-        if not match:
-            continue
-        kind, *names = re.sub(r'//.*|/\*.*?\*/', '', match.group(1)).split() or ['']
+
+    def reset(self):
+        super().reset()
+        self.views = []
+
+    def visit_Pragma(self, node):
+        """Read a view. Other pragmas have no effect."""
+        word, *names = re.sub(r'//.*|/\*.*?\*/', '', node.string).split() or ['']
+        if word != 'viz':
+            super().visit_Pragma(node)
+            return
+        kind, *names = names or ['']
         forms, counts = VIEWS.get(kind, (' or '.join(VIEWS), ()))
         if len(names) not in counts:
-            raise TraceError(f"Line {number}: expected '#pragma viz {forms}'.")
-        function = ([''] + [name for start, name in starts if start <= number])[-1]
-        views.append({'kind': kind, 'arguments': [find_variable(name, function, info, number) for name in names]})
-    return views
+            self.error(f"Expected '#pragma viz {forms}'", node)
+            return
+        self.views.append({'file': node.coord.file, 'kind': kind,
+                           'arguments': [self.find_viewed(name, node) for name in names]})
 
-
-def find_variable(name, function, info, line):
-    """Return the function and the generated name of a C variable, preferring local variables."""
-    for owner in (function, ''):
-        for generated, variable in info.variables.get(owner, {}).items():
-            if variable['name'] == name:
-                return [owner, generated]
-    raise TraceError(f"Line {line}: '#pragma viz' names an unknown variable '{name}'.")
+    def find_viewed(self, name, node):
+        """Return the function and the generated name of a C variable."""
+        variable = self.lookup_variable(name)
+        if variable is None:
+            self.error(f"'#pragma viz' needs a variable '{name}' that is declared before it", node)
+            return None
+        return ['' if self.scopes[0].get(name) is variable else self.traced_function(), variable.name]
 
 
 def language_of(filename):
