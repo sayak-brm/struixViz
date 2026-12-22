@@ -1,0 +1,13 @@
+{
+  "order": 1,
+  "title": "Linear search",
+  "goal": "Find a number by looking at every cell in turn, and say how many cells you may have to read.",
+  "intro": [
+    "The function find looks for key in the array a. The marker i shows which cell it looks at.",
+    "Press Next. Before a decision, you are asked which line runs next. Watch the count of cells read at the bottom right."
+  ],
+  "change": {
+    "task": "The changed program looks for 8, which is not in the array. How many cells will it read, and what will it print? Decide first, then choose Changed at the top and check.",
+    "answer": "It reads all 6 cells and prints -1. A missing value is the worst case: only after the last cell is it certain that the value is not there. With twice as many cells, it takes twice as many reads."
+  }
+}

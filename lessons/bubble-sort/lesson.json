@@ -1,0 +1,13 @@
+{
+  "order": 3,
+  "title": "Bubble sort",
+  "goal": "Sort by swapping neighbours, and say which cells are in their final place after each pass.",
+  "intro": [
+    "The inner loop compares two neighbours and swaps them if the left one is larger. So the largest number moves to the end during the first pass.",
+    "Turn on Bars to see the numbers as heights. After each pass, ask yourself: which cells can no longer change?"
+  ],
+  "change": {
+    "task": "The changed program starts with an array that is already sorted. Will it need fewer comparisons? Will it need fewer swaps? Decide first, then choose Changed at the top and compare the counts at the last step.",
+    "answer": "It makes the same 10 comparisons, because the loops do not notice that the array is sorted. It makes no swaps, so no cells are set after the start. To gain time, the program would have to stop after a pass without a swap."
+  }
+}

@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}} · struixViz</title>
+<style>
+{{style}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1 id="title"></h1>
+  <div class="choice" id="programs" role="group" aria-label="Program" hidden></div>
+  <div class="choice" id="modes" role="group" aria-label="Mode">
+    <button type="button" id="explore">Explore</button>
+    <button type="button" id="learn">Learn</button>
+  </div>
+</header>
+<main>
+  <section id="lesson" class="lesson" hidden></section>
+  <div class="work">
+    <section class="code" aria-label="Program"><ol id="code"></ol></section>
+    <section class="picture" aria-label="Data">
+      <p id="story" class="story" aria-live="polite"></p>
+      <div id="question" class="question" aria-live="polite" hidden></div>
+      <div id="arrays"></div>
+      <div id="stack"></div>
+      <div id="frames"></div>
+      <div id="output"></div>
+    </section>
+  </div>
+</main>
+<footer class="controls">
+  <input type="range" id="slider" min="0" value="0" aria-label="Step">
+  <div class="buttons">
+    <button type="button" id="first" title="First step (Home)">Start</button>
+    <button type="button" id="back" title="Step back (left arrow)">Back</button>
+    <button type="button" id="next" class="main" title="Step forward (right arrow)">Next</button>
+    <button type="button" id="play" title="Play or pause (space)">Play</button>
+    <select id="speed" aria-label="Speed">
+      <option value="1500">Slow</option>
+      <option value="800" selected>Normal</option>
+      <option value="250">Fast</option>
+    </select>
+    <label id="barsLabel"><input type="checkbox" id="bars"> Bars</label>
+    <span id="count" class="count"></span>
+  </div>
+</footer>
+<script type="application/json" id="data">{{data}}</script>
+<script>
+{{script}}
+</script>
+</body>
+</html>

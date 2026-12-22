@@ -1,0 +1,468 @@
+"""Runs a program once and records every step, so that a page can move through it."""
+
+import contextlib
+import io
+import json
+import math
+import sys
+
+from . import engine
+
+engine.load()
+
+from struixCC import CompilationError, StruixCC  # noqa: E402
+from struixLang.struixPrimitives import AddWords  # noqa: E402
+from struixLang.struixTerp import ControlSignal, Observer, Terp  # noqa: E402
+
+VERSION = 1
+MAX_STEPS = 2000
+PROGRAM = 'program'      # Source name of the traced program, as opposed to libraries
+NO_RESULT = object()
+EXACT_INTEGERS = 2 ** 53  # JavaScript cannot represent all integers beyond this
+
+
+class TraceError(Exception):
+    """The program cannot be traced at all, for example because it does not compile."""
+
+
+class StepLimit(ControlSignal):
+    """Unwinds the program when enough steps are recorded."""
+
+
+class Frame:
+    """A running call of a user-defined word or C function."""
+
+    def __init__(self, name, variables, saved, is_visible):
+        self.name = name
+        self.variables = variables
+        self.saved = saved          # Values of the interrupted call of the same function
+        self.is_visible = is_visible
+        self.scope = []             # C: names of the variables in scope
+        self.line = None
+
+
+class Tracer(Observer):
+    """
+    Base of the tracers for C and struixLang.
+
+    Each step describes the state before the word or line at its position runs. Its
+    reads, writes and printed text are those of the step before it.
+    """
+
+    language = None
+
+    def __init__(self, code, max_steps=MAX_STEPS):
+        self.code = code
+        self.max_steps = max_steps
+        self.steps = []
+        self.frames = []
+        self.is_done = False
+        self.has_failed = False
+        self.reads, self.writes = [], []
+        self.printed = io.StringIO()
+        self.printed_length = 0
+        self.blocks = {}        # Python id -> (list, block number). Keeps the lists alive.
+        self.contents = []      # Every distinct content of a block
+        self.last_content = {}  # Block number -> index of its last content
+        self.calls = {}         # JSON of a call with its values -> its index in the trace
+        self.terp = Terp()
+        AddWords(self.terp)
+        self.library_words = set(self.terp.dictionary)
+        self.terp.addWords({'ITEM': self.item, 'STORE_ITEM': self.store_item})
+        self.terp.observer = self
+
+    # Running
+
+    def trace(self, name, stdin=''):
+        """Run the program and return the trace as a dict that can be written as JSON."""
+        outer_input, sys.stdin = sys.stdin, io.StringIO(stdin)
+        try:
+            with contextlib.redirect_stdout(self.printed), contextlib.redirect_stderr(io.StringIO()):
+                try:
+                    self.run()
+                except StepLimit:
+                    pass
+                except SystemExit:
+                    self.record('end')
+                except Exception as error:
+                    self.fail(error)
+        finally:
+            sys.stdin = outer_input
+        return {
+            'version': VERSION,
+            'language': self.language,
+            'name': name,
+            'code': self.code,
+            'contents': self.contents,
+            'calls': [json.loads(call) for call in self.calls],
+            'steps': self.steps,
+            **self.describe()
+        }
+
+    def run(self):
+        raise NotImplementedError
+
+    def describe(self):
+        """Return what the page has to know besides the steps."""
+        return {}
+
+    # Observer
+
+    def enter(self, terp, name, variables, saved, code):
+        positions = getattr(code, 'positions', None)
+        is_visible = bool(positions) and positions[0][0] == PROGRAM
+        self.frames.append(Frame(name, variables, saved, is_visible))
+
+    def leave(self, terp, error):
+        try:
+            if isinstance(error, Exception):
+                self.fail(error)
+            elif error is None and self.frames[-1].is_visible:
+                self.record('return', result=terp.stack[-1])
+        finally:
+            self.frames.pop()
+
+    # Arrays
+
+    def item(self, terp):
+        """Replacement for ITEM that records the access."""
+        terp.stack.require(2)
+        index, items = terp.stack.pop(), terp.stack.pop()
+        self.check_index(items, index)
+        value = items[index]
+        self.note(self.reads, items, index)
+        terp.stack.append(value)
+
+    def store_item(self, terp):
+        """Replacement for STORE_ITEM that records the access."""
+        terp.stack.require(3)
+        index, items, value = terp.stack.pop(), terp.stack.pop(), terp.stack.pop()
+        self.check_index(items, index)
+        items[index] = value
+        self.note(self.writes, items, index)
+        terp.stack.append(items)
+
+    def check_index(self, items, index):
+        """Raise an error for an index that the language does not allow."""
+
+    def note(self, accesses, items, index):
+        if isinstance(items, list) and isinstance(index, int):
+            accesses.append([self.block_number(items), index % len(items)])
+
+    def block_number(self, items):
+        """Return the number of a list, which stays the same while its content changes."""
+        if id(items) not in self.blocks:
+            self.blocks[id(items)] = (items, len(self.blocks))
+        return self.blocks[id(items)][1]
+
+    # Values
+
+    def encode(self, value, found):
+        """
+        Turn a value into JSON: an integer, None, {'ref': block number}, or {'text': ..., 'number': ...}.
+
+        Lists that the value refers to are appended to found.
+        """
+        if value is None:
+            return None
+        if isinstance(value, bool):
+            return {'text': str(value).lower() if self.language == 'c' else str(value)}
+        if isinstance(value, int):
+            return value if abs(value) < EXACT_INTEGERS else {'text': str(value)}
+        if isinstance(value, float):
+            return {'text': repr(value), 'number': value} if math.isfinite(value) else {'text': repr(value)}
+        if isinstance(value, list):
+            found.append(value)
+            return {'ref': self.block_number(value)}
+        return {'text': self.text_of(value)}
+
+    def text_of(self, value):
+        """Return the text for a value that is not a number or a list."""
+        return repr(value)
+
+    def snapshot_blocks(self, found):
+        """Describe all lists that can be reached from the given ones."""
+        blocks = {}
+        while found:
+            items = found.pop()
+            number = self.block_number(items)
+            if number in blocks:
+                continue
+            content = self.encode_items(items, found)
+            index = self.last_content.get(number)
+            if index is None or self.contents[index] != content:
+                index = self.last_content[number] = len(self.contents)
+                self.contents.append(content)
+            blocks[number] = index
+        return blocks
+
+    def encode_items(self, items, found):
+        return [self.encode(item, found) for item in items]
+
+    # Steps
+
+    def record(self, event, result=NO_RESULT, **details):
+        """Add a step with the current state, and the result if a function returns one."""
+        if self.is_done:
+            return
+        if len(self.steps) >= self.max_steps:
+            self.is_done = True
+            self.steps[-1]['limit'] = self.max_steps
+            raise StepLimit()
+        found = []
+        text = self.printed.getvalue()
+        step = {'event': event, 'frames': self.snapshot_frames(found), **self.state(found), **details}
+        if result is not NO_RESULT:
+            step['value'] = self.encode(result, found)
+        step['blocks'] = self.snapshot_blocks(found)
+        for key, value in (('reads', self.reads), ('writes', self.writes),
+                           ('printed', text[self.printed_length:])):
+            if value:
+                step[key] = value
+        self.reads, self.writes, self.printed_length = [], [], len(text)
+        self.steps.append(step)
+
+    def state(self, found):
+        """Return the parts of a step that only one language has."""
+        return {}
+
+    def snapshot_frames(self, found):
+        """Return the indexes of all visible calls, outermost first, with the values of their own variables."""
+        interrupted = {}  # Values that a later call of the same function has replaced
+        snapshots = []
+        for frame in reversed(self.frames):
+            if frame.is_visible:
+                call = json.dumps({
+                    'function': frame.name,
+                    'line': frame.line,
+                    'variables': {variable.name: self.encode(interrupted.get(variable, variable.val), found)
+                                  for variable in self.frame_variables(frame)}
+                })
+                snapshots.append(self.calls.setdefault(call, len(self.calls)))
+            interrupted.update(frame.saved)
+        return snapshots[::-1]
+
+    def frame_variables(self, frame):
+        return frame.variables
+
+    def fail(self, error):
+        """Record the last step of a program that stops with an error."""
+        if self.has_failed or self.is_done:
+            return
+        while error.__cause__ is not None:
+            error = error.__cause__
+        try:
+            self.record('error', message=self.explain(error))
+        except StepLimit:
+            return
+        except RecursionError:
+            return  # No room left at this depth. The calling function reports the error.
+        self.has_failed = self.is_done = True
+
+    @staticmethod
+    def explain(error):
+        """Describe an error for a learner."""
+        if isinstance(error, RecursionError):
+            return 'Too many nested calls. Does the recursion ever stop?'
+        if isinstance(error, ZeroDivisionError):
+            return 'Division by zero.'
+        if isinstance(error, TypeError) and 'NoneType' in str(error):
+            return 'A variable is used before it has a value.'
+        if isinstance(error, EOFError):
+            return 'The program asks for more input than was given.'
+        return str(error) or type(error).__name__
+
+
+class CTracer(Tracer):
+    """Records the lines of a struixC program."""
+
+    language = 'c'
+
+    def __init__(self, code, max_steps=MAX_STEPS):
+        super().__init__(code, max_steps)
+        compiler = StruixCC()
+        errors = io.StringIO()
+        try:
+            with contextlib.redirect_stderr(errors):
+                self.compiled = compiler.compile(code, trace=True)
+        except CompilationError as e:
+            raise TraceError(str(e)) from None
+        main = compiler.functions.get('main')
+        if main is None or not main.is_defined:
+            raise TraceError("The program has no function 'main'.")
+        if main.param_types:
+            raise TraceError("Parameters of 'main' are not supported.")
+        self.info = compiler.trace
+        self.globals = []
+        self.terp.addWords({'V.STEP': self.step})
+
+    def run(self):
+        self.terp.run(self.compiled, PROGRAM)
+        self.globals = [self.terp.lookup(name).__self__ for name in self.info.variables['']]
+        self.reads, self.writes = [], []  # Those of global initializers belong to no line
+        self.terp.run('main')
+
+    def enter(self, terp, name, variables, saved, code):
+        super().enter(terp, name, variables, saved, code)
+        for variable in variables:
+            variable.val = None  # Otherwise a local variable keeps its value from an earlier call
+
+    def step(self, terp):
+        """The word V.STEP, which the compiler puts before each statement."""
+        number = terp.stack.pop()
+        step = self.info.steps[number]
+        self.frames[-1].line = step['line']
+        self.frames[-1].scope = step['variables']
+        self.record('call' if step['kind'] == 'call' else 'line', step=number)
+
+    def frame_variables(self, frame):
+        return [variable for variable in frame.variables if variable.name in frame.scope]
+
+    def state(self, found):
+        return {'globals': {variable.name: self.encode(variable.val, found) for variable in self.globals}}
+
+    def check_index(self, items, index):
+        if not isinstance(items, list):
+            raise ValueError('An array is used before it has a value.')
+        if index is None:
+            raise ValueError('An index is used before it has a value.')
+        if not 0 <= index < len(items):
+            raise ValueError(f'Index {index} is outside the array, which has the cells 0 to {len(items) - 1}.')
+
+    def describe(self):
+        steps = [{key: step[key] for key in ('line', 'kind', 'text', 'function')} for step in self.info.steps]
+        variables = {
+            function: {name: {'name': variable['name'], 'type': type_name(variable['type']),
+                              'isText': is_text(variable['type']), 'isParameter': variable['parameter']}
+                       for name, variable in known.items()}
+            for function, known in self.info.variables.items()
+        }
+        return {'code_steps': steps, 'variables': variables, 'markers': find_markers(self.info)}
+
+
+class SxTracer(Tracer):
+    """Records the words of a struixLang program."""
+
+    language = 'sx'
+
+    def __init__(self, code, max_steps=MAX_STEPS):
+        super().__init__(code, max_steps)
+        self.positions = {}
+        self.code_lines = code.split('\n')
+        self.word_names = {}
+
+    def run(self):
+        self.terp.run(self.code, PROGRAM)
+        self.record('end')
+
+    def word(self, terp, position):
+        if position[0] != PROGRAM or self.source_text(position) == '#':
+            return
+        number = self.positions.setdefault(position[1:], len(self.positions))
+        if self.frames and self.frames[-1].is_visible:
+            self.frames[-1].line = position[1]
+        self.record('word', step=number)
+
+    def state(self, found):
+        """Describe the stacks of the open blocks, and the variables outside of words."""
+        in_frames = {variable for frame in self.frames for variable in frame.variables}
+        variables = {}
+        for scope in self.terp.scopedDictionaries:
+            for name, word in scope.items():
+                holder = getattr(word, '__self__', None)
+                if name not in self.library_words and hasattr(holder, 'val') and holder not in in_frames:
+                    variables[name] = self.encode(holder.val, found)
+        stacks = [[self.encode(value, found) for value in stack] for stack in self.terp.scopedStacks]
+        return {'globals': variables, 'stacks': [stack for stack in stacks if stack]}
+
+    def encode_items(self, items, found):
+        """Show the words in a block of code by their source text."""
+        positions = getattr(items, 'positions', None) or []
+        encoded = []
+        for index, item in enumerate(items):
+            if callable(item) and index < len(positions) and positions[index][0] == PROGRAM:
+                encoded.append({'text': self.source_text(positions[index]), 'isCode': True})
+            else:
+                encoded.append(self.encode(item, found))
+        return encoded
+
+    def source_text(self, position):
+        _, line, column, end_line, end_column = position
+        end = end_column - 1 if line == end_line else None
+        return self.code_lines[line - 1][column - 1:end]
+
+    def text_of(self, value):
+        if isinstance(value, str):
+            return f'"{value}"'
+        name = getattr(getattr(value, '__self__', value), 'name', None)
+        if name:
+            return f'variable {name}'  # The reference that a variable's name puts on the stack
+        return getattr(value, '__name__', repr(value)) if callable(value) else repr(value)
+
+    def describe(self):
+        return {
+            'code_steps': [{'line': line, 'column': column, 'end_line': end_line, 'end_column': end_column,
+                            'kind': 'word', 'text': self.source_text((PROGRAM, line, column, end_line, end_column))}
+                           for line, column, end_line, end_column in self.positions],
+            'variables': {}, 'markers': {}
+        }
+
+
+def type_name(value_type):
+    """Return the C name of a type of the compiler."""
+    suffix = ''
+    while isinstance(value_type, tuple) and value_type[0] == 'array':
+        suffix += f"[{value_type[2] if value_type[2] is not None else ''}]"
+        value_type = value_type[1]
+    if isinstance(value_type, tuple):
+        return f'{type_name(value_type[1])} *{suffix}'
+    return f'{value_type}{suffix}'
+
+
+def is_text(value_type):
+    """Tell whether a type is made of characters."""
+    while isinstance(value_type, tuple):
+        value_type = value_type[1]
+    return value_type == 'char'
+
+
+def find_markers(info):
+    """
+    Decide which variables to show as markers under the cells of each array.
+
+    These are the variables in its subscripts, and those that depend on them both ways:
+    in a binary search, mid is computed from low and high, and low and high from mid.
+    A comparison low <= high of two such bounds gives the range that is still searched.
+
+    Returns:
+        dict: By function and array, a dict with a list of variables per dimension and
+            the range as a pair of variables or None.
+    """
+    markers = {}
+    for function, arrays in info.indexes.items():
+        sources = info.sources.get(function, {})
+        markers[function] = {}
+        for array, dimensions in arrays.items():
+            bounds = []
+            for index in dimensions[0]:
+                bounds += [name for name in sources.get(index, []) if index in sources.get(name, [])
+                           and name not in dimensions[0] and name not in bounds]
+            searched = next((list(pair) for pair in info.ranges.get(function, [])
+                             if pair[0] in bounds and pair[1] in bounds), None)
+            markers[function][array] = {'dimensions': [dimensions[0] + bounds, *dimensions[1:]],
+                                        'range': searched}
+    return markers
+
+
+def language_of(filename):
+    """Return the language of a file, by its extension."""
+    extension = filename.lower().rpartition('.')[2]
+    if extension not in ('c', 'sx'):
+        raise TraceError(f"{filename}: expected a C file (.c) or a struixLang file (.sx).")
+    return extension
+
+
+def trace_program(code, language, name, stdin='', max_steps=MAX_STEPS):
+    """Run a program and return its trace."""
+    tracer = {'c': CTracer, 'sx': SxTracer}[language](code.replace('\r\n', '\n'), max_steps)
+    return tracer.trace(name, stdin)

@@ -1,0 +1,3 @@
+[submodule "struixLang"]
+	path = struixLang
+	url = https://github.com/sayak-brm/struixLang.git

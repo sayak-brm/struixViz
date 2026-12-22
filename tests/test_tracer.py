@@ -1,0 +1,200 @@
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
+
+from struixviz import page
+from struixviz.tracer import TraceError, trace_program
+
+
+def trace(code, language='c', **options):
+    return trace_program(code, language, 'test', **options)
+
+
+def lines(result):
+    """Return the C lines in the order in which they run."""
+    return [result['code_steps'][step['step']]['line'] for step in result['steps'] if 'step' in step]
+
+
+def values(result, step, name):
+    """Return the values of a variable in all calls of a step."""
+    return [result['calls'][call]['variables'].get(name) for call in step['frames']]
+
+
+def lesson(name, file='program.c'):
+    return trace(page.read(page.LESSONS, name, file))
+
+
+class ExpectedStepsTest(unittest.TestCase):
+    """The order of lines, worked out by hand."""
+
+    def test_binary_search(self):
+        self.assertEqual(lines(lesson('binary-search')), [
+            18, 19, 20,             # main
+            1, 2, 3, 4, 5, 6, 9, 10,  # mid = 4: 16 is too small
+            4, 5, 6, 7,             # mid = 6: found
+            21])
+
+    def test_bubble_sort(self):
+        result = trace('int main() {\nint a[3] = {3, 1, 2};\nfor (int p = 0; p < 2; p++)\n'
+                       'for (int j = 0; j < 2 - p; j++)\nif (a[j] > a[j + 1]) {\nint t = a[j];\n'
+                       'a[j] = a[j + 1];\na[j + 1] = t;\n}\nreturn a[0];\n}')
+        self.assertEqual(lines(result), [
+            1, 2, 3, 3,
+            4, 4, 5, 6, 7, 8, 4, 4, 5, 6, 7, 8, 4, 4,  # Two comparisons, both with a swap
+            3, 3, 4, 4, 5, 4, 4,                       # One comparison without a swap
+            3, 3, 10])
+        self.assertEqual(result['steps'][-1]['value'], 1)
+
+    def test_factorial(self):
+        result = lesson('factorial')
+        self.assertEqual(lines(result), [8, 9, 1, 2, 5, 1, 2, 5, 1, 2, 5, 1, 2, 3, 10])
+        deepest = next(step for step in result['steps'] if step['event'] == 'return')
+        self.assertEqual(values(result, deepest, 'n'), [None, 4, 3, 2, 1])
+        returned = [step['value'] for step in result['steps'] if step['event'] == 'return']
+        self.assertEqual(returned, [1, 2, 6, 24, 0])
+
+
+class CTraceTest(unittest.TestCase):
+
+    def test_swap_reads_and_writes(self):
+        result = trace('int main() {\nint a[2] = {1, 2};\nint t = a[0];\na[0] = a[1];\na[1] = t;\nreturn 0;\n}')
+        steps = result['steps'][3:6]
+        self.assertEqual([step.get('reads') for step in steps], [[[0, 0]], [[0, 1]], None])
+        self.assertEqual([step.get('writes') for step in steps], [None, [[0, 0]], [[0, 1]]])
+        self.assertEqual(result['contents'][steps[-1]['blocks'][0]], [2, 1])
+
+    def test_shared_array_has_one_number(self):
+        result = trace('int f(int b[]) { return b[0]; }\nint main() { int a[2] = {1, 2}; int c[2] = {1, 2}; return f(a) + f(c); }')
+        call = next(step for step in result['steps'] if step['event'] == 'call' and len(step['frames']) == 2)
+        outer, inner = (result['calls'][index]['variables'] for index in call['frames'])
+        self.assertEqual(inner['b'], outer['a'])
+        self.assertNotEqual(outer['a'], outer['c'])
+
+    def test_variable_without_value(self):
+        code = 'int f(int set) { int x; if (set) x = 7; int y = 0; return y; }\nint main() { f(1); return f(0); }'
+        result = trace(code)
+        last = [step for step in result['steps'] if len(step['frames']) == 2][-1]
+        self.assertIsNone(values(result, last, 'x')[1])
+        result = trace('int main() { int x; return x + 1; }')
+        self.assertIn('before it has a value', result['steps'][-1]['message'])
+
+    def test_errors(self):
+        for body, message in (('int a[2]; return a[-1];', 'Index -1 is outside the array'),
+                              ('int a[2]; int i = 2; a[i] = 1; return 0;', 'cells 0 to 1'),
+                              ('int x = 0; return 5 / x;', 'Division by zero'),
+                              ('return INPUT();', 'more input')):
+            with self.subTest(body):
+                last = trace(f'int main() {{ {body} }}')['steps'][-1]
+                self.assertEqual(last['event'], 'error')
+                self.assertIn(message, last['message'])
+                self.assertEqual(len(last['frames']), 1)
+
+    def test_endless_recursion(self):
+        result = lesson('factorial', 'changed.c')
+        self.assertEqual(result['steps'][-1]['event'], 'error')
+        self.assertIn('nested calls', result['steps'][-1]['message'])
+
+    def test_step_limit(self):
+        steps = trace('int main() { while (1) ; }', max_steps=10)['steps']
+        self.assertEqual(len(steps), 10)
+        self.assertEqual(steps[-1]['limit'], 10)
+        self.assertNotIn('limit', trace('int main() { return 0; }', max_steps=3)['steps'][-1])
+
+    def test_input_and_output(self):
+        result = trace('int main() { int x = INPUT(); PRINT(x * 2); return 0; }', stdin='21\n')
+        self.assertEqual(''.join(step.get('printed', '') for step in result['steps']), '42\n')
+
+    def test_large_and_special_numbers(self):
+        result = trace('int main() { int x = 1 << 60; float y = 2.0; return 0; }')
+        step = result['steps'][-1]
+        self.assertEqual(values(result, step, 'x'), [{'text': str(1 << 60)}])
+        self.assertEqual(values(result, step, 'y'), [{'text': '2.0', 'number': 2.0}])
+
+    def test_markers(self):
+        found = lesson('binary-search')['markers']['find']['a']
+        self.assertEqual(found, {'dimensions': [['mid', 'low', 'high']], 'range': ['low', 'high']})
+        found = lesson('bubble-sort')['markers']['sort']['a']
+        self.assertEqual(found, {'dimensions': [['j']], 'range': None})
+
+    def test_rejected_programs(self):
+        for code, message in (('int main() { return b; }', "Undefined variable 'b'"),
+                              ('int f() { return 1; }', "no function 'main'"),
+                              ('int main(int n) { return n; }', "Parameters of 'main'")):
+            with self.subTest(code), self.assertRaisesRegex(TraceError, message):
+                trace(code)
+
+
+class SxTraceTest(unittest.TestCase):
+
+    def test_words_and_stack(self):
+        result = trace('DEF double 2 * END\n5 double PRINT', 'sx')
+        words = [result['code_steps'][step['step']]['text'] for step in result['steps'] if 'step' in step]
+        self.assertEqual(words, ['DEF', '5', 'double', '2', '*', 'PRINT'])
+        self.assertEqual(result['steps'][4]['stacks'], [[5], [2]])  # The word has its own part of the stack
+        self.assertEqual(result['steps'][-1]['printed'], '10\n')
+
+    def test_variables_and_blocks(self):
+        result = trace('VAR a a 1 STORE TRUE [ a FETCH "x y" ] IFTRUE', 'sx')
+        before_if = next(step for step in result['steps'] if 'step' in step
+                         and result['code_steps'][step['step']]['text'] == 'IFTRUE')
+        self.assertEqual(before_if['globals'], {'a': 1})
+        block = result['contents'][before_if['blocks'][before_if['stacks'][0][-1]['ref']]]
+        self.assertEqual([item['text'] for item in block], ['a', 'FETCH', '"x y"'])
+
+    def test_library_words_are_single_steps(self):
+        result = trace('VAR a a 1 STORE a 2 +=', 'sx')
+        self.assertEqual(result['steps'][-1]['globals'], {'a': 3})
+        self.assertTrue(all(not step['frames'] for step in result['steps']))
+
+    def test_error(self):
+        last = trace('1 2\nBOGUS', 'sx')['steps'][-1]
+        self.assertEqual((last['event'], last['stacks']), ('error', [[1, 2]]))
+        self.assertIn('BOGUS', last['message'])
+
+
+class LessonTest(unittest.TestCase):
+
+    def test_output(self):
+        expected = {'linear-search': ('3', '-1'), 'binary-search': ('6', '-1'),
+                    'bubble-sort': ('1 2 3 4 5', '1 2 3 4 5'), 'factorial': ('24', '')}
+        self.assertEqual(set(page.lesson_ids()), set(expected))
+        for name, outputs in expected.items():
+            for file, output in zip(('program.c', 'changed.c'), outputs):
+                with self.subTest(name=name, file=file):
+                    steps = lesson(name, file)['steps']
+                    self.assertEqual(''.join(step.get('printed', '') for step in steps).split(), output.split())
+
+
+class CommandLineTest(unittest.TestCase):
+
+    def run_viz(self, folder, *args):
+        environment = {**os.environ, 'STRUIXLANG': os.path.abspath(os.environ.get('STRUIXLANG') or os.path.join(ROOT, 'struixLang'))}
+        return subprocess.run([sys.executable, os.path.join(ROOT, 'struixViz.py'), *args], cwd=folder,
+                              capture_output=True, encoding='utf-8', timeout=60, env=environment)
+
+    def test_commands(self):
+        with tempfile.TemporaryDirectory() as folder:
+            page.write(os.path.join(folder, 'a.c'), 'int main() { return 5; } // </script>')
+            page.write(os.path.join(folder, 'bad.c'), 'int main() { return b; }')
+            self.assertEqual(self.run_viz(folder, 'a.c').returncode, 0)
+            self.assertEqual(page.read(folder, 'a.viz.html').count('</script>'), 2)
+            self.assertEqual(self.run_viz(folder, 'a.c', '--json').returncode, 0)
+            self.assertEqual(json.loads(page.read(folder, 'a.trace.json'))['steps'][-1]['value'], 5)
+            result = self.run_viz(folder, 'bad.c')
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Undefined variable 'b' (line 1)", result.stderr)
+            for args in (['missing.c'], ['a.txt'], ['--lesson', 'none']):
+                result = self.run_viz(folder, *args)
+                self.assertEqual(result.returncode, 1, args)
+                self.assertNotIn('Traceback', result.stderr)
+            self.assertFalse(os.path.exists(os.path.join(folder, 'bad.viz.html')))
+
+
+if __name__ == '__main__':
+    unittest.main()

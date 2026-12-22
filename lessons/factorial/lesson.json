@@ -1,0 +1,13 @@
+{
+  "order": 4,
+  "title": "Factorial with recursion",
+  "goal": "Follow a function that calls itself, and explain why every call has its own n.",
+  "intro": [
+    "factorial(4) is 4 times factorial(3), and so on. Each call waits until the call that it made has returned.",
+    "Watch the list of calls. It grows until n is 1. Then the calls return in reverse order, and each one multiplies its own n."
+  ],
+  "change": {
+    "task": "The changed program has no check for the smallest case. What will happen? Decide first, then choose Changed at the top and check.",
+    "answer": "n becomes 0, then -1, and so on. No call ever returns, so the calls pile up until the interpreter stops the program with an error. Every recursive function needs a case that does not call itself."
+  }
+}

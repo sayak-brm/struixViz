@@ -1,0 +1,17 @@
+# Prints the squares of 3, 2 and 1
+
+DEF square
+  DUP *
+END
+
+VAR n
+n 3 STORE
+
+[ n FETCH 0 > ]
+[
+  n FETCH square PRINT
+  n n FETCH 1 - STORE
+]
+WHILE
+
+[ 10 20 30 ] 1 ITEM PRINT
