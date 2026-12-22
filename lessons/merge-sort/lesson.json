@@ -20,6 +20,6 @@
       16,
       32
     ],
-    "text": "With twice as many cells, the work is only a little more than twice as large. Compare this with bubble sort."
+    "text": "With twice as many cells, the work becomes about three times as large here. For bubble sort it is about four times, and the gap widens as the array grows."
   }
 }

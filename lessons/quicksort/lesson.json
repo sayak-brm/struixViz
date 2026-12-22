@@ -20,6 +20,6 @@
       16,
       32
     ],
-    "text": "For an array in mixed order, twice as many cells mean about two to three times the work."
+    "text": "For an array in mixed order, twice as many cells mean about three times the work here. For bubble sort it is about four times."
   }
 }
