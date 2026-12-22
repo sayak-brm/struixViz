@@ -144,7 +144,10 @@ class PageTest(unittest.TestCase):
         self.assertIn('Step 18 of 18', tab.locator('#count').inner_text())
         tab.get_by_role('button', name='Changed').click()
         self.assertIn('Step 1 of 26', tab.locator('#count').inner_text())
-        tab = self.open('example-squares-sx')
+        source = self.folder / 'stack.sx'
+        page.write(source, 'DEF double 2 * END\n[ 5 double PRINT ] RUN')
+        page.write(self.folder / 'stack.html', page.program_page(str(source)))
+        tab = self.open('stack')
         self.assertFalse(tab.locator('#modes').is_visible())
         self.assertTrue(tab.locator('#stack').is_visible())
 
