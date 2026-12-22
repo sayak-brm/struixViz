@@ -1,0 +1,25 @@
+{
+  "order": 4,
+  "topic": "Simple sorting",
+  "title": "Selection sort",
+  "goal": "Sort by finding the smallest number that is left, and explain why each pass swaps only once.",
+  "intro": [
+    "Each pass looks at all cells from start to the end. The marker smallest stays on the smallest number found so far.",
+    "At the end of a pass, that number is swapped into the cell start. The cells to the left of start are finished."
+  ],
+  "change": {
+    "task": "In the changed program, line 7 has > in place of <. What will the program print? Will it read more cells? Decide first, then choose Changed at the top and check.",
+    "answer": "It prints 5 4 3 2 1. Now each pass finds the largest number that is left, so the array is sorted from large to small. The name smallest is wrong then, but the computer does not care. Both programs read 33 cells, because the loops do not depend on the numbers."
+  },
+  "growth": {
+    "measure": "reads",
+    "label": "Cells",
+    "sizes": [
+      4,
+      8,
+      16,
+      32
+    ],
+    "text": "With twice as many cells, the work becomes about four times as large."
+  }
+}

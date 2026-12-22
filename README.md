@@ -55,10 +55,18 @@ When you change your program, run the command again to update the page.
 ## Two ways to use a page
 
 - **Explore:** step through at your own pace, or press Play and watch.
-- **Learn:** the page stops at decisions and asks you which line runs next. Click the line you expect.
+- **Learn:** the page stops now and then and asks you to predict: which line runs next, or what a cell will hold.
 
-You can switch between them at the top of the page. There are four lessons: linear search, binary search, bubble sort
-and factorial. Each one ends with a small change to think about.
+You can switch between them at the top of the page.
+
+These lessons are ready to use:
+
+- **Searching:** linear search, binary search
+- **Simple sorting:** bubble sort, selection sort, insertion sort
+- **Recursion:** factorial, Fibonacci
+- **Divide and conquer:** merge sort, quicksort
+
+Each lesson ends with a small change to think about, and shows how the work grows when there is more data.
 
 You can also use the keyboard: left and right arrows to step, space to play or pause.
 
@@ -71,6 +79,17 @@ You can also use the keyboard: left and right arrows to step, space to play or p
 - **Long programs are cut off** after 2,000 steps. Add `--max-steps 5000` to see more.
 - **Your program really runs on your computer** when you make a page, so only use code you trust. Opening a finished
   page does not run it again.
+
+## Help the page draw your program
+
+The page works out most things on its own, such as which variable points at which cell. If a function works on one part
+of an array, you can say so with a line inside that function:
+
+```c
+#pragma viz range a low high
+```
+
+Cells of `a` outside `low` to `high` are then dashed. Other C compilers ignore this line.
 
 ## More options
 
@@ -93,7 +112,8 @@ python -m playwright install chromium
 python tests/test_pages.py
 ```
 
-A lesson is a folder in `lessons` with a program, a changed version of it and a `lesson.json` with the text.
+A lesson is a folder in `lessons` with a program, a changed version of it and a `lesson.json` with the text. The
+optional `growth.c` runs the algorithm for several sizes.
 
 ## Licence
 

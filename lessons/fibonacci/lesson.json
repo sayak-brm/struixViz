@@ -1,0 +1,26 @@
+{
+  "order": 7,
+  "topic": "Recursion",
+  "title": "Fibonacci with recursion",
+  "goal": "Follow a function that calls itself twice, and explain why it does the same work again and again.",
+  "intro": [
+    "Each Fibonacci number is the sum of the two before it: 0, 1, 1, 2, 3, 5. So fib(4) needs fib(3) and fib(2).",
+    "Watch the call tree. A call first finishes everything on its left side, then starts the right side. Look for calls that appear more than once."
+  ],
+  "change": {
+    "task": "The changed program asks for fib(5) in place of fib(4). There are 9 calls for fib(4). How many will there be for fib(5)? Decide first, then choose Changed at the top and count.",
+    "answer": "15 calls: the 9 calls of fib(4), the 5 calls of fib(3), and fib(5) itself. The answer to fib(3) is worked out twice from the start, because no call knows what another call has found."
+  },
+  "growth": {
+    "measure": "calls",
+    "label": "n",
+    "sizes": [
+      4,
+      6,
+      8,
+      10,
+      12
+    ],
+    "text": "Each time n grows by 2, the number of calls becomes more than twice as large. For n = 40 there would be more than 300 million calls."
+  }
+}

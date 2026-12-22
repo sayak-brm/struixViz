@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import math
+import re
 import sys
 
 from . import engine
@@ -293,8 +294,10 @@ class CTracer(Tracer):
         if main.param_types:
             raise TraceError("Parameters of 'main' are not supported.")
         self.info = compiler.trace
+        self.functions = {function.word: function for function in compiler.linked_functions.values()}
         # Steps in headers are not shown, as the page only has the code of one file
         self.main_file = next(step['file'] for step in self.info.steps if step['function'] == 'main')
+        self.views = find_views(code, self.info, self.main_file)
         self.globals = []
         self.terp.addWords({'V.STEP': self.step})
 
@@ -342,7 +345,35 @@ class CTracer(Tracer):
                        for name, variable in known.items()}
             for function, known in self.info.variables.items()
         }
-        return {'code_steps': steps, 'variables': variables, 'markers': find_markers(self.info)}
+        returns = {name: self.functions[name].return_type != 'void'
+                   for name in variables if name in self.functions}
+        return {'code_steps': steps, 'variables': variables, 'returns': returns,
+                'markers': find_markers(self.info), 'views': self.views}
+
+
+class CounterC(CTracer):
+    """Runs a struixC program and only counts its work, without recording steps."""
+
+    def count(self, measure):
+        """Run the program. Returns the number of cells read ('reads') or of function calls ('calls')."""
+        self.counts = {'reads': 0, 'calls': 0}
+        self.trace('count')
+        if self.has_failed:
+            raise TraceError(f"The program that counts the work failed: {self.message}")
+        return self.counts[measure]
+
+    def enter(self, terp, name, variables, saved, code):
+        super().enter(terp, name, variables, saved, code)
+        self.counts['calls'] += self.frames[-1].is_visible and name != 'main'
+
+    def step(self, terp):
+        terp.stack.pop()
+
+    def note(self, accesses, items, index):
+        self.counts['reads'] += accesses is self.reads
+
+    def record(self, event, **details):
+        self.message = details.get('message')
 
 
 class SxTracer(Tracer):
@@ -460,6 +491,43 @@ def find_markers(info):
             markers[function][array] = {'dimensions': [dimensions[0] + bounds, *dimensions[1:]],
                                         'range': searched}
     return markers
+
+
+VIEWS = {'range': 3}  # Number of names after each kind of view
+
+
+def find_views(code, info, main_file):
+    """
+    Read the lines '#pragma viz <kind> <names>', which say how to draw an array.
+
+    'range a low high' shows which cells of the array a function works on.
+
+    Returns:
+        list: For each view, a dict with the kind, the array and the other arguments. A
+            variable is given as [function, name in the generated code].
+    """
+    starts = sorted((step['line'], step['function']) for step in info.steps
+                    if step['kind'] == 'call' and step['file'] == main_file)
+    views = []
+    for number, line in enumerate(code.split('\n'), 1):
+        match = re.match(r'\s*#\s*pragma\s+viz\b(.*)', line)
+        if not match:
+            continue
+        kind, *names = re.sub(r'//.*|/\*.*?\*/', '', match.group(1)).split() or ['']
+        if VIEWS.get(kind) != len(names):
+            raise TraceError(f"Line {number}: expected '#pragma viz range <array> <low> <high>'.")
+        function = ([''] + [name for start, name in starts if start <= number])[-1]
+        views.append({'kind': kind, 'arguments': [find_variable(name, function, info, number) for name in names]})
+    return views
+
+
+def find_variable(name, function, info, line):
+    """Return the function and the generated name of a C variable, preferring local variables."""
+    for owner in (function, ''):
+        for generated, variable in info.variables.get(owner, {}).items():
+            if variable['name'] == name:
+                return [owner, generated]
+    raise TraceError(f"Line {line}: '#pragma viz' names an unknown variable '{name}'.")
 
 
 def language_of(filename):

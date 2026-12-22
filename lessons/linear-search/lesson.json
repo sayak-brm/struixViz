@@ -1,5 +1,6 @@
 {
   "order": 1,
+  "topic": "Searching",
   "title": "Linear search",
   "goal": "Find a number by looking at every cell in turn, and say how many cells you may have to read.",
   "intro": [
@@ -9,5 +10,16 @@
   "change": {
     "task": "The changed program looks for 8, which is not in the array. How many cells will it read, and what will it print? Decide first, then choose Changed at the top and check.",
     "answer": "It reads all 6 cells and prints -1. A missing value is the worst case: only after the last cell is it certain that the value is not there. With twice as many cells, it takes twice as many reads."
+  },
+  "growth": {
+    "measure": "reads",
+    "label": "Cells",
+    "sizes": [
+      4,
+      8,
+      16,
+      32
+    ],
+    "text": "This is the worst case, a number that is not in the array. Twice as many cells mean twice as many reads."
   }
 }

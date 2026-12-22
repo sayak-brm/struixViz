@@ -3,6 +3,8 @@
 
 const DATA = JSON.parse(document.getElementById('data').textContent);
 const QUESTIONS_PER_CONDITION = 4;
+const QUESTIONS_PER_CELL_LINE = 2;
+const CALLS_IN_TREE = 64;
 const byId = id => document.getElementById(id);
 for (const program of DATA.programs) {
   for (const step of program.steps) step.frames = step.frames.map(index => program.calls[index]);
@@ -12,8 +14,9 @@ let trace;            // The trace on the page
 let current = 0;      // Number of the current step
 let learning = DATA.learn;
 let timer = null;
-let questions;        // Step number -> line that runs next
-let answers;          // Step number -> {tries: [lines], done}
+let questions;        // Step number -> {kind: 'line' or 'cell', answer, name of the cell}
+let answers;          // Step number -> {tries: [numbers], done}
+let tree;             // The calls of recursive functions
 let asking = false;   // Whether the question of the current step is open
 
 /** Makes an element. Text always goes in as text, never as HTML. */
@@ -65,6 +68,9 @@ function show(value, step, isText = false, depth = 0) {
     return JSON.stringify(String.fromCharCode(...items.slice(0, end < 0 ? items.length : end)));
   }
   if (depth > 2) return '[ … ]';
+  if (trace.language === 'c' && items.length && items.every(isReference)) {
+    return `${items.length} × ${content(step, items[0].ref).length} cells`;
+  }
   const open = trace.language === 'c' ? ['{', ', ', '}'] : ['[ ', ' ', ' ]'];
   const shown = items.slice(0, 12).map(item => show(item, step, false, depth + 1));
   if (items.length > 12) shown.push('…');
@@ -99,10 +105,30 @@ function labelOf(name, functionName) {
   return {label: known.name, type: known.type, isText: known.isText};
 }
 
+/** Returns the value of a variable that a view names, in the given call or among the global variables. */
+function valueIn(step, frame, [functionName, name]) {
+  if (!functionName) return step.globals[name];
+  return frame.function === functionName ? frame.variables[name] : undefined;
+}
+
+/** Finds the range that the innermost call with a range view works on. */
+function viewedRange(step, block) {
+  for (const frame of [...step.frames].reverse()) {
+    for (const view of trace.views) {
+      if (view.kind !== 'range') continue;
+      const [array, ...limits] = view.arguments.map(argument => valueIn(step, frame, argument));
+      if (isReference(array || null) && array.ref === block && limits.every(limit => typeof limit === 'number')) {
+        return limits.map((index, position) => ({label: labelOf(view.arguments[position + 1][1], view.arguments[position + 1][0]).label, index}));
+      }
+    }
+  }
+  return null;
+}
+
 /** Finds the markers of an array in the running function: a list per dimension, and the searched range. */
-function markersOf(step, names) {
+function markersOf(step, block, names) {
   const frame = topFrame(step);
-  const none = {dimensions: [], range: null};
+  const none = {dimensions: [], range: trace.language === 'c' ? viewedRange(step, block) : null};
   if (!frame) return none;
   const known = trace.markers[frame.function] || {};
   const array = names.find(entry => known[entry.name] && (entry.functionName === frame.function || !entry.functionName));
@@ -114,7 +140,7 @@ function markersOf(step, names) {
   const range = info.range && info.range.map(place);
   return {
     dimensions: info.dimensions.map(names => names.map(place).filter(isSet)),
-    range: range && range.every(isSet) ? range : null
+    range: range && range.every(isSet) ? range : none.range
   };
 }
 
@@ -124,12 +150,12 @@ function drawCode() {
   byId('code').replaceChildren(...trace.code.replace(/\n$/, '').split('\n').map((text, index) => {
     const line = make('li', '', make('span', 'tag'), make('span', 'number', String(index + 1)), make('code', '', text));
     line.dataset.line = index + 1;
-    line.addEventListener('click', () => asking && answer(index + 1));
+    line.addEventListener('click', () => chooseLine(index + 1));
     line.addEventListener('keydown', event => {
       if (asking && (event.key === 'Enter' || event.key === ' ')) {
         event.preventDefault();
         event.stopPropagation();
-        answer(index + 1);
+        chooseLine(index + 1);
       }
     });
     return line;
@@ -146,14 +172,15 @@ function markLine(number, className, tag) {
 
 function drawLines(step, previous) {
   const texts = trace.code.split('\n');
-  const reply = asking ? answers.get(current) : null;
-  byId('code').parentElement.classList.toggle('asking', asking && !(reply && reply.done));
+  const isChoosing = asking && questions.get(current).kind === 'line';
+  const reply = isChoosing ? answers.get(current) : null;
+  byId('code').parentElement.classList.toggle('asking', isChoosing && !(reply && reply.done));
   for (const line of byId('code').children) {
     line.className = '';
     line.firstChild.textContent = '';
     line.lastChild.textContent = texts[line.dataset.line - 1];
-    line.toggleAttribute('tabindex', asking);
-    if (asking) {
+    line.toggleAttribute('tabindex', isChoosing);
+    if (isChoosing) {
       line.tabIndex = 0;
       line.setAttribute('role', 'button');
     } else {
@@ -183,8 +210,9 @@ function drawLines(step, previous) {
     }
   }
   if (reply) {
-    for (const line of reply.tries) if (line !== questions.get(current)) markLine(line, 'wrong', 'no');
-    if (reply.done) markLine(questions.get(current), 'right', 'yes');
+    const right = questions.get(current).answer;
+    for (const line of reply.tries) if (line !== right) markLine(line, 'wrong', 'no');
+    if (reply.done) markLine(right, 'right', 'yes');
   }
   if (shown) {  // Scroll only the code panel, never the page
     const panel = byId('code').parentElement;
@@ -207,7 +235,8 @@ function drawStory(step, previous) {
     const line = trace.language === 'c' ? lineOf(step) : ran && ran.line;
     parts.push(line ? `Stopped at line ${line}. ` : 'Stopped. ', step.message);
   } else if (step.event === 'return') {
-    parts.push(code(functionLabel(frame.function)), ' returns ', code(show(step.value, step)), '.');
+    if (trace.returns && !trace.returns[frame.function]) parts.push(code(functionLabel(frame.function)), ' is done.');
+    else parts.push(code(functionLabel(frame.function)), ' returns ', code(show(step.value, step)), '.');
     if (current === trace.steps.length - 1) parts.push(' The program ends.');
   } else if (step.event === 'end') {
     parts.push('The program ends.');
@@ -242,7 +271,7 @@ function drawArray(step, block, names) {
     .map(entry => entry.functionName ? `${entry.label} in ${functionLabel(entry.functionName)}` : entry.label))];
   const details = [first && first.functionName ? `in ${functionLabel(first.functionName)}` : '', others.length ? `same array as ${others.join(', ')}` : ''];
   title.append(' ', make('small', '', details.filter(Boolean).join(', ')));
-  const markers = markersOf(step, names);
+  const markers = markersOf(step, block, names);
   const isGrid = items.length > 0 && items.every(isReference);
   return make('div', 'array', title, ...(isGrid ? drawGrid : drawCells)(step, block, items, markers, first && first.isText));
 }
@@ -338,6 +367,85 @@ function drawFrames(step, previous) {
     ...calls, ...panels);
 }
 
+/** Draws boxes connected by lines. A box has x and y of its centre, a label, an optional detail and a class. */
+function drawDiagram(description, boxes, lines, size) {
+  const svg = (tag, attributes, ...children) => {
+    const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+    element.append(...children);
+    return element;
+  };
+  return make('div', 'diagram', svg('svg', {width: size.width, height: size.height, role: 'img', 'aria-label': description},
+    ...lines.map(([from, to]) => svg('line', {x1: from.x, y1: from.y, x2: to.x, y2: to.y})),
+    ...boxes.map(box => svg('g', {class: box.className},
+      svg('rect', {x: box.x - box.width / 2, y: box.y - 20, width: box.width, height: 40, rx: 6}),
+      svg('text', {x: box.x, y: box.y + (box.detail ? -3 : 5)}, box.label),
+      ...(box.detail ? [svg('text', {x: box.x, y: box.y + 13, class: 'detail'}, box.detail)] : [])))));
+}
+
+/**
+ * Lists the calls of recursive functions, with their places in the finished tree. So a call
+ * keeps its place while the tree grows. Returns no calls if none calls itself more than once.
+ */
+function findCalls() {
+  const calls = [];
+  const open = [];
+  const recursive = new Set();
+  trace.steps.forEach((step, index) => {
+    if (step.event === 'call') {
+      const frame = topFrame(step);
+      if (open.some(call => call.name === frame.function)) recursive.add(frame.function);
+      const given = Object.entries(frame.variables).filter(([, value]) => value !== null && !isReference(value));
+      const call = {name: frame.function, start: index, end: Infinity, value: null, parent: open[open.length - 1], children: [],
+        label: `${functionLabel(frame.function)}(${given.map(([, value]) => show(value, step)).join(', ')})`};
+      open.push(call);
+      calls.push(call);
+    } else if (step.event === 'return') {
+      const call = open.pop();
+      call.end = index;
+      if (trace.returns[call.name]) call.value = show(step.value, step);
+    }
+  });
+  const shown = calls.filter(call => recursive.has(call.name));
+  for (const call of shown) {
+    while (call.parent && !recursive.has(call.parent.name)) call.parent = call.parent.parent;
+    if (call.parent) call.parent.children.push(call);
+  }
+  if (!shown.some(call => call.children.length > 1)) return [];
+  if (shown.length > CALLS_IN_TREE) return [];
+  let right = 0;
+  const place = (call, depth) => {
+    call.width = Math.max(call.label.length, (call.value || '').length + 2) * 8.6 + 16;
+    call.y = 24 + depth * 64;
+    call.children.forEach(child => place(child, depth + 1));
+    if (call.children.length) {
+      call.x = (call.children[0].x + call.children[call.children.length - 1].x) / 2;
+    } else {
+      call.x = right + call.width / 2 + 4;
+    }
+    right = Math.max(right, call.x + call.width / 2 + 8);
+  };
+  shown.filter(call => !call.parent).forEach(call => place(call, 0));
+  return shown;
+}
+
+function drawCalls() {
+  const started = tree.filter(call => call.start <= current);
+  const panel = byId('calls');
+  panel.hidden = !started.length;
+  panel.replaceChildren();
+  if (!started.length) return;
+  const isOpen = call => current <= call.end;
+  const running = started.filter(isOpen).pop();
+  const boxes = started.map(call => ({...call, detail: !isOpen(call) || current === call.end ? call.value === null ? 'done' : `= ${call.value}` : '',
+    className: call === running ? 'running' : isOpen(call) ? 'waiting' : 'done'}));
+  const text = boxes.map(box => `${box.label} ${box.className} ${box.detail}`.trim()).join(', ');
+  panel.replaceChildren(make('h2', '', 'Call tree'), drawDiagram(text, boxes,
+    started.filter(call => call.parent).map(call => [call.parent, call]),
+    {width: Math.ceil(Math.max(...tree.map(call => call.x + call.width / 2)) + 4), height: Math.max(...tree.map(call => call.y)) + 24}),
+  make('p', 'note', 'Filled: running. Thick border: waiting for a call. Grey: done.'));
+}
+
 function drawStack(step) {
   const panel = byId('stack');
   panel.hidden = trace.language !== 'sx';
@@ -377,6 +485,7 @@ function draw() {
   drawStory(step, previous);
   drawQuestion();
   drawArrays(step);
+  drawCalls();
   drawStack(step);
   drawFrames(step, previous);
   drawOutput(step);
@@ -389,36 +498,75 @@ function draw() {
 
 // Prediction questions
 
-/** Picks the conditions to ask about: the first time, and when one goes another way than before. */
+/**
+ * Picks the steps to ask about: a condition the first time and when it goes another way than
+ * before, and a line that changes one number in an array.
+ */
 function findQuestions() {
   const found = new Map();
   const history = new Map();
   trace.steps.forEach((step, index) => {
     const place = position(step);
-    const following = position(trace.steps[index + 1]);
-    if (trace.language !== 'c' || !place || place.kind !== 'condition' || !following) return;
-    if (following.line === place.line) return;
+    const nextStep = trace.steps[index + 1];
+    if (trace.language !== 'c' || step.event !== 'line' || !nextStep) return;
     const known = history.get(step.step) || {count: 0, line: null};
+    history.set(step.step, known);
+    if (place.kind !== 'condition') {
+      const cell = changedCell(step, nextStep);
+      if (cell && known.count < QUESTIONS_PER_CELL_LINE) {
+        found.set(index, cell);
+        known.count++;
+      }
+      return;
+    }
+    const following = position(nextStep);
+    if (!following || following.line === place.line) return;
     if (known.line !== following.line && known.count < QUESTIONS_PER_CONDITION) {
-      found.set(index, following.line);
+      found.set(index, {kind: 'line', answer: following.line});
       known.count++;
     }
     known.line = following.line;
-    history.set(step.step, known);
   });
   return found;
 }
 
+/** Returns the question about the cell that a step changes, if it is exactly one whole number. */
+function changedCell(step, nextStep) {
+  if (!nextStep.writes || nextStep.writes.length !== 1 || nextStep.frames.length !== step.frames.length) return null;
+  const [block, index] = nextStep.writes[0];
+  const before = content(step, block);
+  const after = content(nextStep, block);
+  if (!before || !after || typeof after[index] !== 'number' || before[index] === after[index]) return null;
+  const name = cellName(step, block, index);
+  return name && {kind: 'cell', answer: after[index], name};
+}
+
+/** Returns the C name of a cell in the running function, such as a[2], or null for text and unnamed arrays. */
+function cellName(step, block, index) {
+  for (const [number, [first]] of namedBlocks(step)) {
+    if (!first || first.isText) continue;
+    if (number === block) return `${first.label}[${index}]`;
+    const row = content(step, number).findIndex(item => isReference(item) && item.ref === block);
+    if (row >= 0) return `${first.label}[${row}][${index}]`;
+  }
+  return null;
+}
+
 const mustAsk = () => learning && questions.has(current) && !(answers.get(current) || {}).done;
 
-function answer(line) {
+function chooseLine(line) {
+  if (asking && questions.get(current).kind === 'line') answer(line);
+}
+
+function answer(value) {
   const reply = answers.get(current) || {tries: [], done: false};
-  if (reply.done || reply.tries.includes(line)) return;
-  reply.tries.push(line);
-  reply.done = line === questions.get(current) || reply.tries.length >= 2;
+  if (reply.done || reply.tries.includes(value)) return;
+  reply.tries.push(value);
+  reply.done = value === questions.get(current).answer || reply.tries.length >= 2;
   answers.set(current, reply);
   draw();
   if (reply.done) byId('question').querySelector('button').focus();
+  else if (questions.get(current).kind === 'cell') byId('question').querySelector('input').focus();
 }
 
 /** Lists the values that decide the condition of the current step. */
@@ -447,17 +595,32 @@ function drawQuestion() {
   panel.hidden = !asking;
   if (!asking) return;
   const reply = answers.get(current) || {tries: [], done: false};
-  const right = questions.get(current);
-  const condition = make('code', '', position(trace.steps[current]).text);
+  const {kind, answer: right, name} = questions.get(current);
+  const text = make('code', '', position(trace.steps[current]).text);
   const parts = [];
-  if (!reply.done) {
-    parts.push(make('p', '', make('strong', '', 'Which line runs next?'), ' The program is about to check ', condition, '. Choose a line in the code.'));
+  if (!reply.done && kind === 'line') {
+    parts.push(make('p', '', make('strong', '', 'Which line runs next?'), ' The program is about to check ', text, '. Choose a line in the code.'));
     if (reply.tries.length) parts.push(make('p', 'wrong', `Not line ${reply.tries[0]}. Look at the values and try once more.`));
+  } else if (!reply.done) {
+    const input = make('input');
+    input.inputMode = 'numeric';
+    input.setAttribute('aria-label', `New value of ${name}`);
+    const check = make('button', 'main', 'Check');
+    const form = make('form', 'actions', input, check);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      const value = input.value.trim();
+      if (/^[-+]?\d+$/.test(value)) answer(Number(value));
+      else input.focus();
+    });
+    parts.push(make('p', '', make('strong', '', 'What will ', make('code', '', name), ' hold?'), ' The program is about to run ', text, '.'), form);
+    if (reply.tries.length) parts.push(make('p', 'wrong', `Not ${reply.tries[0]}. Look at the values and try once more.`));
   } else {
     const isRight = reply.tries[reply.tries.length - 1] === right;
     const values = valuesInCondition();
-    parts.push(make('p', isRight ? '' : 'wrong', make('strong', '', isRight ? `Yes, line ${right}.` : `It is line ${right}.`)));
-    if (values.length) parts.push(make('p', '', 'The program checks ', condition, ' with ', make('code', '', values.join(', ')), '.'));
+    const result = kind === 'line' ? `line ${right}` : `${right}`;
+    parts.push(make('p', isRight ? '' : 'wrong', make('strong', '', isRight ? `Yes, ${result}.` : `It is ${result}.`)));
+    if (values.length) parts.push(make('p', '', kind === 'line' ? 'The program checks ' : 'The program runs ', text, ' with ', make('code', '', values.join(', ')), '.'));
   }
   const button = make('button', reply.done ? 'main' : '', reply.done ? 'Continue' : 'Skip');
   button.type = 'button';
@@ -465,7 +628,7 @@ function drawQuestion() {
   parts.push(make('div', 'actions', button));
   const done = [...answers.entries()].filter(([, entry]) => entry.done);
   if (done.length) {
-    const first = done.filter(([index, entry]) => entry.tries[0] === questions.get(index)).length;
+    const first = done.filter(([index, entry]) => entry.tries[0] === questions.get(index).answer).length;
     parts.push(make('p', 'note', `Right first time: ${first} of ${done.length}`));
   }
   panel.replaceChildren(...parts);
@@ -487,6 +650,8 @@ function next() {
     asking = true;
     draw();
     byId('question').scrollIntoView({block: 'nearest'});
+    const input = byId('question').querySelector('input');
+    if (input) input.focus({preventScroll: true});
   } else if (!asking || (answers.get(current) || {}).done) {
     go(current + 1);
   }
@@ -522,6 +687,7 @@ function openProgram(index) {
   trace = DATA.programs[index];
   current = 0;
   questions = findQuestions();
+  tree = trace.language === 'c' ? findCalls() : [];
   answers = new Map();
   [...byId('programs').children].forEach((button, other) => button.setAttribute('aria-pressed', other === index));
   byId('modes').hidden = trace.language !== 'c';
@@ -535,10 +701,25 @@ function drawLesson() {
   const lesson = DATA.lesson;
   if (!lesson) return;
   const answerPanel = make('details', '', make('summary', '', 'Show the answer'), make('p', '', lesson.change.answer));
-  byId('lesson').replaceChildren(
+  byId('lesson').replaceChildren(...[
     make('p', 'goal', lesson.goal),
     ...lesson.intro.map(text => make('p', '', text)),
-    make('details', '', make('summary', '', 'Then change one thing'), make('p', '', lesson.change.task), answerPanel));
+    make('details', '', make('summary', '', 'Then change one thing'), make('p', '', lesson.change.task), answerPanel),
+    lesson.growth ? drawGrowth(lesson.growth) : null].filter(Boolean));
+}
+
+/** Shows how much work the algorithm does for several sizes, as counted when the page was made. */
+function drawGrowth(growth) {
+  const most = Math.max(...growth.rows.map(([, count]) => count));
+  const measure = growth.measure === 'reads' ? 'Cells read' : 'Calls';
+  return make('details', '', make('summary', '', 'How does the work grow?'),
+    make('table', 'growth', make('tr', '', make('th', '', growth.label), make('th', '', measure), make('th', 'amount')),
+      ...growth.rows.map(([size, count]) => {
+        const bar = make('div');
+        bar.style.width = `${count / most * 100}%`;
+        return make('tr', '', make('td', '', String(size)), make('td', '', String(count)), make('td', 'amount', bar));
+      })),
+    make('p', '', growth.text));
 }
 
 function start() {

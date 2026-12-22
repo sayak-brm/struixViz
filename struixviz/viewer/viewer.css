@@ -161,6 +161,27 @@ main { flex: 1; padding: 0 20px 20px; }
 .grid td.write small { color: var(--write); }
 .grid th { padding: 2px 6px; vertical-align: bottom; }
 
+/* Diagrams of boxes and lines */
+.diagram { overflow-x: auto; }
+.diagram svg { display: block; }
+.diagram rect { fill: var(--panel); stroke: var(--soft); }
+.diagram line { stroke: var(--soft); stroke-width: 1.5; }
+.diagram text { fill: currentColor; font: 14px/1 var(--mono); text-anchor: middle; }
+.diagram .detail { font-size: 12px; }
+.diagram .running rect { fill: var(--main); stroke: var(--main); }
+.diagram .running text { color: var(--on-main); font-weight: 600; }
+.diagram .waiting rect { stroke: var(--main); stroke-width: 2.5; }
+.diagram .done rect { fill: var(--ran); }
+
+.growth { border-collapse: collapse; }
+.growth th, .growth td { padding: 2px 16px 2px 0; text-align: right; font-variant-numeric: tabular-nums; }
+.growth th { font-weight: 600; }
+.growth .amount { width: 220px; }
+.growth .amount div { height: 12px; min-width: 2px; background: var(--main); border-radius: 0 3px 3px 0; }
+
+.question input { font: inherit; font-family: var(--mono); width: 8em; min-height: 40px; padding: 4px 8px;
+  color: inherit; background: var(--panel); border: 1px solid var(--soft); border-radius: 6px; }
+
 .frame { padding: 8px 12px; background: var(--panel); border: 1px solid var(--line); }
 .frame + .frame { border-top: 0; }
 .frame.current { border-left: 5px solid var(--main); }
@@ -203,7 +224,8 @@ main { flex: 1; padding: 0 20px 20px; }
 
 .index main { max-width: 70ch; width: 100%; margin: 0 auto; padding: 40px 20px; display: grid; gap: 12px; align-content: start; }
 .index h2 { margin-top: 20px; font-size: 1.2rem; }
-.index ol, .index ul { margin: 0; padding-left: 1.4em; display: grid; gap: 10px; }
+.index h3 { font-size: 1rem; margin-top: 8px; }
+.index ul { margin: 0; padding-left: 1.4em; display: grid; gap: 10px; }
 .index a { color: var(--main); font-weight: 600; }
 
 @media (max-width: 800px) {
