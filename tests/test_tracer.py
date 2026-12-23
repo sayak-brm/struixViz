@@ -239,9 +239,9 @@ class ViewTest(unittest.TestCase):
         self.assertEqual(result['views'][0]['arguments'], [['', 'a'], ['f', 'low$2'], ['f', 'low$2']])
 
     def test_mistakes(self):
-        for pragma, message in (('range a', 'Line 2: expected'), ('circle a', 'Line 2: expected'), ('', 'Line 2: expected'),
-                                ('range a low high', "Line 2: .*unknown variable 'low'")):
-            with self.subTest(pragma), self.assertRaisesRegex(TraceError, message):
+        for pragma, message in (('range a', 'Expected'), ('circle a', 'Expected'), ('', 'Expected'),
+                                ('range g low high', "variable 'low' that is declared before")):
+            with self.subTest(pragma), self.assertRaisesRegex(TraceError, message + r'.*\(line 2\)'):
                 trace(f'int main() {{\n#pragma viz {pragma}\nint a[2]; return 0; }}')
 
     def test_tree_and_graph(self):
@@ -251,6 +251,16 @@ class ViewTest(unittest.TestCase):
     def test_global_markers(self):
         self.assertEqual(lesson('queue')['markers']['']['items']['dimensions'], [['rear', 'front']])
         self.assertEqual(lesson('breadth-first-search')['markers']['']['edges']['dimensions'], [[], []])
+
+    def test_only_code_that_is_compiled(self):
+        for code in ('#if 0\n#pragma viz circle x\n#endif\n', '/*\n#pragma viz circle x\n*/\n', '#pragma once\n'):
+            self.assertEqual(trace(code + 'int main() { return 0; }')['views'], [])
+
+    def test_names_mean_the_same_as_in_c(self):
+        result = trace('int f(int a[], int n) { return n; }\nint a[3]; int n;\n#pragma viz tree a n\n'
+                       'int main() {\nint n = 1;\n{\nint n = 2;\n#pragma viz tree a n\n}\n#pragma viz tree a n\nreturn f(a, 1); }')
+        self.assertEqual([view['arguments'] for view in result['views']],
+                         [[['', 'a'], ['', 'n']], [['', 'a'], ['main', 'n$3']], [['', 'a'], ['main', 'n$2']]])
 
     def test_functions_with_a_result(self):
         self.assertEqual(lesson('merge-sort')['returns'], {'merge': False, 'sort': False, 'main': True})

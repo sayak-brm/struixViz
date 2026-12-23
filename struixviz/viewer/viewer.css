@@ -165,7 +165,7 @@ main { flex: 1; padding: 0 20px 20px; }
 .diagram { overflow-x: auto; }
 .diagram svg { display: block; }
 .diagram rect { fill: var(--panel); stroke: var(--soft); }
-.diagram line { stroke: var(--soft); stroke-width: 1.5; }
+.diagram line, .diagram path { stroke: var(--soft); stroke-width: 1.5; fill: none; }
 .diagram text { fill: currentColor; font: 14px/1 var(--mono); text-anchor: middle; }
 .diagram .detail { font-size: 12px; }
 .diagram .running rect { fill: var(--main); stroke: var(--main); }
@@ -174,8 +174,8 @@ main { flex: 1; padding: 0 20px 20px; }
 .diagram .done rect { fill: var(--ran); }
 .diagram .set rect { fill: var(--write-back); stroke: var(--write); stroke-width: 3; }
 .diagram .used rect { stroke: var(--read); stroke-width: 3; }
-.diagram line.used { stroke: var(--read); stroke-width: 4; }
-.diagram line.missing { stroke: var(--read); stroke-width: 2; stroke-dasharray: 4 6; }
+.diagram :is(line, path).used { stroke: var(--read); stroke-width: 4; }
+.diagram :is(line, path).missing { stroke: var(--read); stroke-width: 2; stroke-dasharray: 4 6; }
 .diagram polygon { fill: var(--soft); }
 .diagram polygon.used { fill: var(--read); }
 .diagram .above { font-size: 13px; font-weight: 600; color: var(--main); stroke: var(--page); stroke-width: 5; paint-order: stroke; }
