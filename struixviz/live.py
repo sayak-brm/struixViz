@@ -83,6 +83,8 @@ def explain(message):
     syntax = re.fullmatch(r'Syntax error: .*?:(\d+):\d+: (?:before: (.*)|(.*))', message)
     if syntax:
         line, token, other = syntax.groups()
+        if token == '}':
+            return {'message': 'There is a } too much, or something is missing before it', 'line': int(line)}
         return {'message': f"Something is wrong before '{token}'. Is a ; or a bracket missing?" if token else other, 'line': int(line)}
     if message.startswith('Syntax error') and re.search(r'end of (input|file)', message, re.IGNORECASE):
         return {'message': 'The program ends too early. Is a } missing?', 'line': None}
