@@ -178,6 +178,13 @@ main { flex: 1; padding: 0 20px 20px; }
 .diagram :is(line, path).missing { stroke: var(--read); stroke-width: 2; stroke-dasharray: 4 6; }
 .diagram polygon { fill: var(--soft); }
 .diagram polygon.used { fill: var(--read); }
+.diagram .here rect { stroke: var(--main); stroke-width: 3.5; }
+.diagram .gone rect, .diagram .lost rect { stroke: var(--bad); stroke-width: 2; stroke-dasharray: 5 4; }
+.diagram .gone text { text-decoration: line-through; }
+.diagram :is(.gone, .lost) .detail { color: var(--bad); font-weight: 600; text-decoration: none; }
+.diagram :is(line, path).back { stroke-dasharray: 3 3; }
+.gone .value { border-style: dashed; border-color: var(--bad); text-decoration: line-through; }
+.note.bad, .variables .bad { color: var(--bad); }
 .diagram .above { font-size: 13px; font-weight: 600; color: var(--main); stroke: var(--page); stroke-width: 5; paint-order: stroke; }
 
 .growth { border-collapse: collapse; }

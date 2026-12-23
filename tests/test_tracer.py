@@ -73,7 +73,7 @@ class CTraceTest(unittest.TestCase):
         result = trace('int f(int b[]) { return b[0]; }\nint main() { int a[2] = {1, 2}; int c[2] = {1, 2}; return f(a) + f(c); }')
         call = next(step for step in result['steps'] if step['event'] == 'call' and len(step['frames']) == 2)
         outer, inner = (result['calls'][index]['variables'] for index in call['frames'])
-        self.assertEqual(inner['b'], outer['a'])
+        self.assertEqual(inner['b'], {'to': [outer['a']['ref'], 0]})
         self.assertNotEqual(outer['a'], outer['c'])
 
     def test_variable_without_value(self):
@@ -85,8 +85,8 @@ class CTraceTest(unittest.TestCase):
         self.assertIn('before it has a value', result['steps'][-1]['message'])
 
     def test_errors(self):
-        for body, message in (('int a[2]; return a[-1];', 'Index -1 is outside the array'),
-                              ('int a[2]; int i = 2; a[i] = 1; return 0;', 'cells 0 to 1'),
+        for body, message in (('int a[2]; return a[-1];', "Index -1 is outside 'a'"),
+                              ('int a[2]; int i = 2; a[i] = 1; return 0;', 'elements 0 to 1'),
                               ('int x = 0; return 5 / x;', 'Division by zero'),
                               ('return INPUT();', 'more input')):
             with self.subTest(body):
@@ -157,6 +157,73 @@ class CTraceTest(unittest.TestCase):
                 trace(code)
 
 
+class MemoryTest(unittest.TestCase):
+    """Pointers, memory from malloc and structs."""
+
+    HEAD = '#include <stdlib.h>\nstruct Node { int value; struct Node *next; };\n'
+
+    def last(self, body, **options):
+        result = trace(f'{self.HEAD}int main() {{\n{body}\n}}', **options)
+        return result, result['steps'][-1]
+
+    def test_pointer_to_variable(self):
+        result = trace('void set(int *p) { *p = 5; }\nint main() { int x = 1; set(&x); return x; }')
+        write = next(step for step in result['steps'] if len(step['frames']) == 2 and 'writes' in step)
+        outer, inner = (result['calls'][call] for call in write['frames'])
+        self.assertEqual(outer['variables'], {'x': 5})
+        self.assertEqual(inner['variables'], {'p': {'to': [outer['boxes']['x'], 0]}})
+        self.assertEqual(write['writes'], [[outer['boxes']['x'], 0]])
+        self.assertTrue(result['memory'][outer['boxes']['x']]['isVariable'])
+
+    def test_unset_cells(self):
+        result, step = self.last('int a[2]; int *p = malloc(8); a[1] = 3; p[0] = 4; return 0;')
+        self.assertCountEqual([result['contents'][content] for content in step['blocks'].values()], [[None, 3], [4, None]])
+
+    def test_struct(self):
+        result, step = self.last('struct Node n = {1}; struct Node *p = malloc(sizeof *p); p->value = 2; p->next = &n; return 0;')
+        (code, struct), = result['structs'].items()
+        self.assertEqual(struct['name'], 'struct Node')
+        self.assertEqual([member['isSelf'] for member in struct['members']], [False, True])
+        nodes = [number for number, block in enumerate(result['memory']) if block['struct'] == code]
+        self.assertEqual([result['contents'][step['blocks'][number]][0] for number in nodes], [1, 2])
+
+    def test_freed_and_lost_memory(self):
+        result, step = self.last('int *p = malloc(4); int *q = p; free(p); p = malloc(4); p = 0; return 0;')
+        self.assertEqual([result['memory'][number]['place'] for number in step['gone'] + step['lost']], ['line 4', 'line 4'])
+        self.assertEqual(step['leaks'], ['line 4'])
+
+    def test_freed_memory_leads_nowhere(self):
+        _, step = self.last('struct Node *p = malloc(sizeof *p); p->value = 1; p->next = malloc(sizeof *p);\nfree(p); return 0;')
+        self.assertEqual((len(step['lost']), step['leaks']), (1, ['line 4']))
+
+    def test_result_of_a_call_is_not_lost(self):
+        result = trace(self.HEAD + 'struct Node *make(int n) { struct Node *p = malloc(sizeof *p); p->value = n; p->next = 0; return p; }\n'
+                       'struct Node *join(struct Node *a, struct Node *b) { a->next = b; return a; }\n'
+                       'int main() { struct Node *list = join(make(1), make(2)); free(list->next); free(list); return 0; }')
+        self.assertTrue(all('lost' not in step for step in result['steps']))
+        self.assertNotIn('leaks', result['steps'][-1])
+
+    def test_error_texts(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for body, message in (('int *p = 0;\nreturn *p;', 'Null pointer used'),
+                                  ('int *p = malloc(4);\nfree(p); return *p;', 'The memory allocated in line 4 has already been freed'),
+                                  ('int *p;\nreturn *p;', "Variable 'p' is used before it has a value"),
+                                  ('int *p = malloc(4);\nfree(p); free(p); return 0;', 'free: The memory allocated in line 4 has already been freed')):
+                with self.subTest(body):
+                    result, step = self.last(body, path=os.path.join(folder, 'main.c'))
+                    self.assertEqual(step['message'], message)
+                    self.assertEqual(result['calls'][step['frames'][-1]]['line'], 5)
+                    self.assertNotIn(os.path.basename(folder), json.dumps(result))
+
+    def test_same_function_in_a_recursion(self):
+        result = trace('void f(int n) { int x = n; int *p = &x; if (n) f(n - 1); *p = 9; }\nint main() { f(1); return 0; }')
+        step = [step for step in result['steps'] if len(step['frames']) == 3 and step['event'] == 'return'][0]
+        calls = [result['calls'][call] for call in step['frames'][1:]]
+        self.assertEqual([call['variables']['x'] for call in calls], [1, 9])
+        for call in calls:
+            self.assertEqual(call['variables']['p'], {'to': [call['boxes']['x'], 0]})
+
+
 class SxTraceTest(unittest.TestCase):
 
     def test_words_and_stack(self):
@@ -218,7 +285,7 @@ class LessonTest(unittest.TestCase):
                 self.assertEqual((count(name, 'program.c', what), count(name, 'changed.c', what)), (original, changed))
 
     def test_errors_in_answers(self):
-        for name, message in (('stack', 'Index 4 is outside'), ('queue', 'Index 4 is outside'),
+        for name, message in (('stack', "Index 4 is outside 'items'"), ('queue', "Index 4 is outside 'items'"),
                               ('depth-first-search', 'Too many nested calls')):
             self.assertIn(message, lesson(name, 'changed.c')['steps'][-1]['message'])
 
@@ -263,7 +330,7 @@ class ViewTest(unittest.TestCase):
                          [[['', 'a'], ['', 'n']], [['', 'a'], ['main', 'n$3']], [['', 'a'], ['main', 'n$2']]])
 
     def test_functions_with_a_result(self):
-        self.assertEqual(lesson('merge-sort')['returns'], {'merge': False, 'sort': False, 'main': True})
+        self.assertEqual(lesson('merge-sort')['returns'], {'merge': '', 'sort': '', 'main': 'int'})
 
 
 class CommandLineTest(unittest.TestCase):

@@ -260,6 +260,110 @@ class PageTest(unittest.TestCase):
         tab.evaluate('go(2)')
         self.assertEqual((tab.locator('.diagram line').count(), tab.locator('.diagram polygon').count()), (2, 1))
 
+    LIST = '''#include <stdlib.h>
+struct Node { int value; struct Node *next; };
+struct Node *push(struct Node *list, int value) {
+    struct Node *node = malloc(sizeof *node);
+    node->value = value;
+    node->next = list;
+    return node;
+}
+'''
+
+    def check_steps(self, tab):
+        """Draw each step forwards and backwards."""
+        same = tab.evaluate(f"""() => {{
+            const seen = [];
+            for (let i = 0; i < trace.steps.length; i++) {{ go(i); seen.push({PICTURE}); }}
+            for (let i = trace.steps.length - 1; i >= 0; i--) {{ go(i); if (seen[i] !== {PICTURE}) return i; }}
+            return !seen.some(text => /undefined|NaN|\\[object/.test(text));
+        }}""")
+        self.assertIs(same, True)
+        self.assertEqual(self.errors, [])
+
+    def labels(self, tab, kind=''):
+        return tab.locator(f'.diagram {kind} text:not([class])').all_text_contents()
+
+    def test_pointers_to_variables(self):
+        tab = self.make('void swap(int *a, int *b) { int old = *a;\n*a = *b;\n*b = old;\n}\n'
+                        'int main() { int x = 1; int y = 2;\nswap(&x, &y);\nreturn 0; }')
+        self.check_steps(tab)
+        tab.evaluate("go(trace.steps.findIndex(step => step.event === 'return'))")
+        self.assertEqual(self.labels(tab), ['a', 'x = 2', 'b', 'y = 1'])
+        self.assertEqual(tab.locator('.diagram polygon').count(), 2)
+        self.assertIn('→ x', tab.locator('.frame.current').inner_text())
+        questions = tab.evaluate("[...questions.values()].filter(question => question.kind === 'cell')")
+        self.assertEqual([(question['name'], question['answer']) for question in questions], [('x', 2), ('y', 1)])
+
+    def test_pointer_that_moves(self):
+        tab = self.make('int main() { int v[3] = {4, 5, 6}; int sum = 0;\nfor (int *p = v; p < v + 3; p++) sum += *p;\nreturn sum; }')
+        self.check_steps(tab)
+        tab.evaluate('go(5)')
+        self.assertEqual(tab.locator('.cell', has=tab.locator('.marker')).locator('.index').inner_text(), '0')
+        tab.evaluate("go(trace.steps.findIndex(step => topFrame(step).variables.p && topFrame(step).variables.p.to[1] === 3))")
+        self.assertIn('p points just after the last cell', tab.locator('#arrays').inner_text())
+
+    def test_freed_and_lost_arrays(self):
+        tab = self.make('#include <stdlib.h>\nint main() { int *p = malloc(8); p[0] = 1;\nint *q = malloc(4); q = 0;\nfree(p);\nreturn p[0]; }')
+        self.check_steps(tab)
+        tab.evaluate('go(trace.steps.length - 1)')
+        self.assertIn('already been freed', tab.locator('#story').inner_text())
+        text = tab.locator('#arrays').inner_text()
+        self.assertIn('This memory has been freed', text)
+        self.assertIn('Nothing points to this memory', text)
+        self.assertEqual(tab.locator('.array.gone').count(), 1)
+        self.assertIn('NULL', tab.locator('.frame.current').inner_text())
+
+    def test_list(self):
+        tab = self.make(self.LIST + 'int main() { struct Node *list = NULL;\nfor (int i = 1; i < 4; i++) list = push(list, i);\n'
+                        'struct Node *last = list->next->next;\nlist->next->next = list;\nlist = list->next;\nfree(list);\nlast = NULL;\nreturn 0; }')
+        self.check_steps(tab)
+        tab.evaluate("go(trace.steps.findIndex(step => position(step) && position(step).line === 11))")
+        self.assertEqual(self.labels(tab), ['3', '2', '1'])
+        self.assertEqual(tab.locator('.diagram polygon').count(), 2)
+        places = tab.locator('.diagram rect').evaluate_all('all => all.map(rect => rect.getAttribute("x"))')
+        tab.evaluate("go(trace.steps.length - 1)")
+        self.assertEqual(tab.locator('.diagram rect').evaluate_all('all => all.map(rect => rect.getAttribute("x"))'), places)
+        self.assertEqual(self.labels(tab, '.gone'), ['2'])
+        self.assertEqual(self.labels(tab, '.lost'), ['3', '1'])
+        self.assertIn('did not free the memory allocated in line 4', tab.locator('#story').inner_text())
+
+    def test_tree_of_structs(self):
+        tab = self.make('''#include <stdlib.h>
+struct Tree { int key; struct Tree *left; struct Tree *right; };
+struct Tree *insert(struct Tree *tree, int key) {
+    if (tree == NULL) { tree = calloc(1, sizeof *tree); tree->key = key; return tree; }
+    if (key < tree->key) tree->left = insert(tree->left, key); else tree->right = insert(tree->right, key);
+    return tree;
+}
+int main() { struct Tree *root = NULL; int keys[4] = {5, 2, 8, 3};
+for (int i = 0; i < 4; i++) root = insert(root, keys[i]);
+return 0; }''')
+        self.check_steps(tab)
+        tab.evaluate("go(trace.steps.findIndex(step => step.frames.length === 4) + 1)")
+        self.assertEqual(self.labels(tab, '.waiting'), ['2', '5'])
+        tab.evaluate("go(trace.steps.length - 1)")
+        boxes = tab.locator('.diagram g:has(rect)').evaluate_all('all => all.map(g => [g.textContent, +g.firstChild.getAttribute("x"), +g.firstChild.getAttribute("y")])')
+        self.assertEqual([label for label, x, y in sorted(boxes, key=lambda box: box[1])], ['2', '3', '5', '8'])
+        self.assertEqual([label for label, x, y in sorted(boxes, key=lambda box: box[2])][0], '5')
+
+    def test_table_of_lists(self):
+        tab = self.make(self.LIST + 'struct Node *table[3];\nint main() { for (int i = 1; i < 6; i++)\ntable[i % 3] = push(table[i % 3], i);\nreturn 0; }')
+        self.check_steps(tab)
+        tab.evaluate("go(trace.steps.length - 1)")
+        boxes = tab.locator('.diagram g:has(rect)').evaluate_all('all => all.map(g => [g.textContent, +g.firstChild.getAttribute("y")])')
+        rows = {}
+        for label, y in boxes:
+            rows.setdefault(y, set()).add(label.replace('NULL', ''))
+        self.assertEqual(sorted(map(sorted, rows.values())), [['1', '4', '[1]'], ['2', '5', '[2]'], ['3', '[0]']])
+
+    def test_struct_table(self):
+        tab = self.make('struct Person { char name[6]; int age; };\nint main() { struct Person all[2] = {{"Ada", 36}, {"Alan", 41}};\n'
+                        'struct Person *p = all; p++; p->age = 42;\nreturn 0; }')
+        self.check_steps(tab)
+        tab.evaluate("go(trace.steps.length - 1)")
+        self.assertEqual(tab.locator('#structs tr').last.inner_text().split(), ['p', '1', '"Alan"', '42'])
+
     def test_growth(self):
         tab = self.open('linear-search')
         tab.get_by_text('How does the work grow?').click()
@@ -284,7 +388,7 @@ class PageTest(unittest.TestCase):
 
     def test_function_named_like_a_word(self):
         source = self.folder / 'words.c'
-        page.write(source, 'int SWAP(int a[]) { return a[0]; }\nint main() { int a[2]; return SWAP(a); }')
+        page.write(source, 'int SWAP(int a[]) { return a[0]; }\nint main() { int a[2] = {4, 5}; return SWAP(a); }')
         page.write(self.folder / 'words.html', page.program_page(str(source)))
         tab = self.open('words')
         self.assertIn('$', tab.evaluate("trace.calls.map(call => call.function).join()"))

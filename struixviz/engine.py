@@ -25,8 +25,11 @@ def load():
         sys.path.insert(0, source)
     try:
         import struixCC
+        import struixLang.struixMemory
         from struixLang import struixTerp
     except ModuleNotFoundError as e:
+        if e.name == 'struixLang.struixMemory':
+            raise EngineError(f"struixLang in {root} is too old.\nRun: git submodule update --init") from e
         if e.name not in ('pcpp', 'pycparser'):
             raise
         raise EngineError(f"{e.name} is not installed.\nRun: python -m pip install -r requirements.txt") from e
