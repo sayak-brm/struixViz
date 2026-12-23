@@ -12,6 +12,7 @@ from . import engine
 
 engine.load()
 
+from pycparser import c_parser  # noqa: E402
 from struixCC import CompilationError, StruixCC  # noqa: E402
 from struixLang.struixMemory import UNSET, Block, Pointer  # noqa: E402
 from struixLang.struixPrimitives import AddWords  # noqa: E402
@@ -321,6 +322,22 @@ VIEWS = {  # The form of each kind of view, and its possible numbers of names
 }
 
 
+class LocatingParser(c_parser.CParser):
+    """Gives a line to the errors that pycparser reports without one. Uses its internals, so its version is fixed."""
+
+    def _parse_error(self, msg, coord):
+        if not isinstance(coord, c_parser.Coord) and msg != 'At end of input':
+            token = self._peek()
+            if token is not None:
+                msg, coord = f'before: {token.value}', self._tok_coord(token)
+        super()._parse_error(msg, coord)
+
+    def _pop_scope(self):
+        if len(self._scope_stack) == 1:  # pycparser itself stops with an AssertionError
+            raise c_parser.ParseError(f'{self.clex.filename}:{self.clex._lineno}:1: before: }}')
+        super()._pop_scope()
+
+
 class ViewCompiler(StruixCC):
     """
     Also reads the lines '#pragma viz <kind> <names>', which say how to draw an array.
@@ -340,6 +357,13 @@ class ViewCompiler(StruixCC):
     def reset(self):
         super().reset()
         self.views = []
+
+    def parse(self, *args):
+        original, c_parser.CParser = c_parser.CParser, LocatingParser
+        try:
+            return super().parse(*args)
+        finally:
+            c_parser.CParser = original
 
     def visit_Pragma(self, node):
         """Read a view. Other pragmas have no effect."""

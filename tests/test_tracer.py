@@ -239,7 +239,8 @@ class LiveTest(unittest.TestCase):
         for code, line, text in (('int main() {\nint x = 1\nreturn x; }', 3, "wrong before 'return'"), ('int main() {', None, 'too early'),
                                  ('#include <foo.h>\nint main() { return 0; }', 1, "'foo.h' is not available. You can use limits.h"),
                                  ('int main() {\nint a[100000]; return 0; }', 2, "'a' is too large"), ('#include "../live.py"\nint main() { return 0; }', 1, 'is not available'), ('', None, "no function 'main'"),
-                                 ('#if 1\nint main() { return 0; }', 1, 'Unterminated'), ('int x = ;', None, 'cannot be understood')):
+                                 ('#if 1\nint main() { return 0; }', 1, 'Unterminated'), ('int main() {\nint x = ;\n}', 2, "wrong before ';'"),
+                                 ('int main() {\nif () return 1; }', 2, "wrong before ')'"), ('int main() { return 0; }\n}', 2, 'too much')):
             with self.subTest(code):
                 error, = self.run_live(code)
                 self.assertEqual(error['line'], line)
@@ -250,8 +251,8 @@ class LiveTest(unittest.TestCase):
         head = '#include <stdio.h>\n#include <stdlib.h>\n#include <struix.h>\nint main() { '
         for body, key, text in (('while (1) ;', 'limit', '2000 steps'), ('for (;;) printf("%1000d", 1);', 'limit', '100000 characters'),
                                 ('int a[9000]; for (int i = 0; ; i = (i + 1) % 9000) a[i] = i;', 'limit', 'the arrays are large'),
-                                ('malloc(2000000);', 'message', 'malloc: This page has room'),
-                                ('while (1) calloc(1000, 100);', 'message', 'calloc: This page has room'),
+                                ('malloc(2000000);', 'message', 'malloc: There are only'),
+                                ('while (1) calloc(1000, 100);', 'message', 'calloc: There are only'),
                                 ('REQUESTUNSAFE();', 'message', 'not available'), ('PYEXEC("1");', 'message', 'not available')):
             with self.subTest(body):
                 self.assertIn(text, self.run_live(head + body + ' return 0; }', 'Y\n')[key])

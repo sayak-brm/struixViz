@@ -140,15 +140,30 @@ lines to your program, inside the function that has the variables. Other C compi
 
 To make just one lesson, run `python struixViz.py --lesson binary-search --open`.
 
+## Pictures, animations and agents
+
+`render.py` turns a program into a page, an image of one step, an animation or data:
+
+```sh
+python -m pip install playwright pillow
+python -m playwright install chromium
+python render.py hello.c -o hello.html -o hello.svg -o hello.gif
+```
+
+The repository also has a skill for coding agents, such as Claude Code. Open the repository with your agent and ask, for
+example, "show me how this sort works". The instructions are in [SKILL.md](.claude/skills/visualize-c/SKILL.md), and any agent
+that can run commands can follow them.
+
 ## Want to help?
 
 Run the tests before you send a change:
 
 ```sh
 python tests/test_tracer.py
-python -m pip install playwright
+python -m pip install playwright pillow
 python -m playwright install chromium
 python tests/test_pages.py
+python tests/test_render.py
 python tests/test_site.py
 ```
 
