@@ -1,0 +1,14 @@
+{
+  "order": 16,
+  "topic": "Pointers",
+  "title": "Swap with pointers",
+  "goal": "Let a function change the variables of its caller, and explain what & and * do.",
+  "intro": [
+    "A pointer says where a value is. In the call, &x means: the place of x. So a points to x, and b points to y.",
+    "Inside swap, *a means: the variable that a points to. A line such as *a = *b changes x, which belongs to main."
+  ],
+  "change": {
+    "task": "The changed program has no pointers: swap gets the numbers themselves. What will it print? Decide first, then choose Changed at the top and check.",
+    "answer": "It prints 3 8, as if nothing had happened. The variables a and b are copies. The function swaps the copies, and they are gone when it returns. A function can only change a variable of its caller if it gets a pointer to it."
+  }
+}

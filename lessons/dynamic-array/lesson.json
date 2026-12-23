@@ -1,0 +1,14 @@
+{
+  "order": 18,
+  "topic": "Memory",
+  "title": "Growing array",
+  "goal": "Store more values than there is room for, and explain when memory can be freed.",
+  "intro": [
+    "An array cannot grow. So when it is full, the program asks malloc for a new one that is twice as large, copies the values and frees the old one.",
+    "New memory has no values yet. The page shows this as a question mark."
+  ],
+  "change": {
+    "task": "The changed program frees the old array before it copies the values. What will happen? Decide first, then choose Changed at the top and check.",
+    "answer": "It stops with an error at the first copy: the memory has already been freed. The old values may still be there for a while in a real program, so this mistake can stay hidden until it suddenly gives wrong results."
+  }
+}

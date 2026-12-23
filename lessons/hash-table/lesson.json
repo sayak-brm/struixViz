@@ -1,0 +1,26 @@
+{
+  "order": 24,
+  "topic": "Tables of lists",
+  "title": "Hash table",
+  "goal": "Find a number without looking at all others, and explain what the function slot is for.",
+  "intro": [
+    "The table has four lists. The remainder key % 4 decides which list a number belongs to.",
+    "To find a number, the program only has to search one list. Look at the list that has(12) searches: 12 is not there, and one look is enough to know.",
+    "To keep the program short, it does not free the lists at the end."
+  ],
+  "change": {
+    "task": "In the changed program, slot always returns 0. Will the results still be right? What will become worse? Decide first, then choose Changed at the top and check.",
+    "answer": "The results are the same, but all five numbers are in one list. The program reads 26 cells in place of 14, as it has to search the whole list. A hash table is only fast if the numbers are spread well."
+  },
+  "growth": {
+    "measure": "reads",
+    "label": "Numbers",
+    "sizes": [
+      4,
+      8,
+      16,
+      32
+    ],
+    "text": "This counts adding all numbers and then finding each of them. The table always has four lists, so the lists get longer, and the work becomes about three times as large when the numbers double. Real hash tables make a larger table when they get full."
+  }
+}

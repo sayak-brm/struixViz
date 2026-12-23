@@ -1,0 +1,14 @@
+{
+  "order": 20,
+  "topic": "Linked lists",
+  "title": "Queue as a linked list",
+  "goal": "Add at one end and remove at the other, and find the case that is easy to forget.",
+  "intro": [
+    "The queue has two pointers: values are taken at front and added at rear. No node has to move, and the queue is never full.",
+    "Watch rear when the queue becomes empty. It still points to a node that has been freed. That is fine as long as nobody uses it."
+  ],
+  "change": {
+    "task": "The changed program checks rear in place of front to find out whether the queue is empty. At the end, it adds 7 to the empty queue. What will happen? Decide first, then choose Changed at the top and check.",
+    "answer": "It prints 3 8 5 and stops with an error at rear->next. The queue is empty, but rear is not NULL: it still points to the last node, which has been freed. Either check front, or set rear to NULL when the last value is taken."
+  }
+}

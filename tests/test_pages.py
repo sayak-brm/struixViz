@@ -95,7 +95,17 @@ class PageTest(unittest.TestCase):
             'circular-queue': (0, 9, 'items', ['3', '8', '5', '6', '7']),
             'heap': (0, 40, 'heap', ['1']),
             'breadth-first-search': (0, 60, 'queue', ['0', '1', '2', '3', '4', '5']),
-            'depth-first-search': (0, 60, 'visited', ['0', '1', '3', '2', '4', '5'])}
+            'depth-first-search': (0, 60, 'visited', ['0', '1', '3', '2', '4', '5']),
+            'swap': (0, 5, None, ['8', '3']),
+            'array-walk': (0, 8, 'word', ['4']),
+            'dynamic-array': (0, 30, None, ['50']),
+            'linked-list': (0, 20, None, ['5', '8', '3']),
+            'linked-queue': (0, 20, None, ['3', '8', '5']),
+            'list-reversal': (0, 50, None, ['4', '3', '2', '1']),
+            'tree-insert': (0, 60, None, []),
+            'tree-traversal': (0, 60, None, ['10', '20', '30', '40', '50']),
+            'hash-table': (0, 60, None, ['1', '0']),
+            'adjacency-lists': (0, 80, None, ['0', '2', '1', '3', '4'])}
         for name, (_, middle, array, output) in expected.items():
             with self.subTest(name):
                 tab = self.open(name)
@@ -106,7 +116,7 @@ class PageTest(unittest.TestCase):
                 if array:
                     self.assertGreaterEqual(tab.locator('.cell').count(), 4)
                 tab.evaluate('go(trace.steps.length - 1)')
-                self.assertEqual(tab.locator('#output pre').inner_text().split(), output)
+                self.assertEqual(tab.locator('#output').text_content().replace('Output', '').split(), output)
                 self.assertIn('The program ends', tab.locator('#story').inner_text())
                 self.assertEqual(self.errors, [])
 
@@ -145,6 +155,16 @@ class PageTest(unittest.TestCase):
         self.assertIn('a[0] = 4', text)
         self.assertIn('Right first time: 1 of 2', text)
         self.assertEqual(self.errors, [])
+
+    def test_every_lesson_has_its_picture(self):
+        for name, text in {'swap': 'Pointers', 'linked-list': 'list', 'linked-queue': 'list', 'list-reversal': 'list',
+                           'tree-insert': 'tree', 'tree-traversal': 'tree', 'hash-table': 'table list',
+                           'adjacency-lists': 'neighbours list'}.items():
+            with self.subTest(name):
+                tab = self.open(name)
+                tab.evaluate('setMode(false)')
+                seen = tab.evaluate("trace.steps.map((_, i) => { go(i); return byId('structs').innerText; }).join(' ')")
+                self.assertIn(text, ' '.join(seen.split()))
 
     def test_every_question(self):
         """Each question of a lesson accepts its answer. A lesson asks enough, but not too much."""

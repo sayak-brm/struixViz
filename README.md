@@ -68,9 +68,13 @@ These lessons are ready to use:
 - **Stacks and queues:** stack, queue, circular queue
 - **Heaps:** binary heap
 - **Graphs:** breadth-first search, depth-first search
+- **Pointers and memory:** swap, walk through text, growing array
+- **Linked lists:** linked list, queue, reversal
+- **Trees:** binary search tree, visiting in order
+- **Tables of lists:** hash table, graph as lists
 
-Each lesson ends with a small change to think about. The lessons on searching, sorting, recursion and heaps also show
-how the work grows when there is more data.
+Each lesson ends with a small change to think about. The lessons on searching, sorting, recursion, heaps,
+search trees and hash tables also show how the work grows when there is more data.
 
 You can also use the keyboard: left and right arrows to step, space to play or pause.
 
