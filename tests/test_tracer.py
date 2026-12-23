@@ -189,13 +189,53 @@ class LessonTest(unittest.TestCase):
 
     def test_output(self):
         expected = {'linear-search': ('3', '-1'), 'binary-search': ('6', '-1'),
-                    'bubble-sort': ('1 2 3 4 5', '1 2 3 4 5'), 'factorial': ('24', '')}
+                    'bubble-sort': ('1 2 3 4 5', '1 2 3 4 5'), 'selection-sort': ('1 2 3 4 5', '5 4 3 2 1'),
+                    'insertion-sort': ('1 2 3 4 5', '1 2 3 4 5'), 'factorial': ('24', ''), 'fibonacci': ('3', '5'),
+                    'merge-sort': ('1 2 3 4 5 6', '1 2 3 4 5 6'), 'quicksort': ('1 2 3 4 5 6', '1 2 3 4 5 6')}
         self.assertEqual(set(page.lesson_ids()), set(expected))
         for name, outputs in expected.items():
             for file, output in zip(('program.c', 'changed.c'), outputs):
                 with self.subTest(name=name, file=file):
                     steps = lesson(name, file)['steps']
                     self.assertEqual(''.join(step.get('printed', '') for step in steps).split(), output.split())
+
+
+    def test_counts_in_answers(self):
+        """The numbers that the lesson texts mention."""
+        def count(name, file, what):
+            steps = lesson(name, file)['steps']
+            return sum(step['event'] == 'call' for step in steps) - 1 if what == 'calls' \
+                else sum(len(step.get(what, [])) for step in steps)
+        for name, what, original, changed in (
+                ('selection-sort', 'reads', 33, 33), ('insertion-sort', 'reads', 23, 13), ('fibonacci', 'calls', 9, 15),
+                ('merge-sort', 'reads', 58, 72), ('quicksort', 'reads', 30, 61)):
+            with self.subTest(name):
+                self.assertEqual((count(name, 'program.c', what), count(name, 'changed.c', what)), (original, changed))
+
+    def test_growth(self):
+        self.assertEqual(page.measure_growth('linear-search', {'measure': 'reads', 'sizes': [4, 32]}), [[4, 4], [32, 32]])
+        self.assertEqual(page.measure_growth('fibonacci', {'measure': 'calls', 'sizes': [4, 10]}), [[4, 9], [10, 177]])
+
+
+class ViewTest(unittest.TestCase):
+
+    def test_range(self):
+        views = lesson('merge-sort')['views']
+        self.assertEqual(views, [{'kind': 'range', 'arguments': [['sort', 'a'], ['sort', 'low'], ['sort', 'high']]}])
+
+    def test_global_and_shadowed_names(self):
+        result = trace('int a[2]; int low;\nint f(int low) {\n#pragma viz range a low low // comment\nreturn low; }\n'
+                       'int main() { return f(1); }')
+        self.assertEqual(result['views'][0]['arguments'], [['', 'a'], ['f', 'low$2'], ['f', 'low$2']])
+
+    def test_mistakes(self):
+        for pragma, message in (('range a', 'Line 2: expected'), ('circle a', 'Line 2: expected'), ('', 'Line 2: expected'),
+                                ('range a low high', "Line 2: .*unknown variable 'low'")):
+            with self.subTest(pragma), self.assertRaisesRegex(TraceError, message):
+                trace(f'int main() {{\n#pragma viz {pragma}\nint a[2]; return 0; }}')
+
+    def test_functions_with_a_result(self):
+        self.assertEqual(lesson('merge-sort')['returns'], {'merge': False, 'sort': False, 'main': True})
 
 
 class CommandLineTest(unittest.TestCase):

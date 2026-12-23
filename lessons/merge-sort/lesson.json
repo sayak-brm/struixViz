@@ -1,0 +1,25 @@
+{
+  "order": 8,
+  "topic": "Divide and conquer",
+  "title": "Merge sort",
+  "goal": "Sort two halves separately, then merge them, and explain why this needs few comparisons.",
+  "intro": [
+    "The function sort splits its part of the array in the middle until a part has one cell. The dashed cells do not belong to the call that is running.",
+    "The function merge combines two sorted parts. It only has to compare the first numbers that are left on each side, and it writes the smaller one to spare."
+  ],
+  "change": {
+    "task": "The changed program splits off only one cell each time: middle is low. Will it still sort correctly? What will the call tree look like? Decide first, then choose Changed at the top and check.",
+    "answer": "It still sorts, but the tree becomes a long staircase: 6 calls of sort wait inside each other in place of 4. Large parts are merged more often, so the program reads 72 cells in place of 58. With more numbers the difference grows quickly. Splitting in the middle is what makes merge sort fast."
+  },
+  "growth": {
+    "measure": "reads",
+    "label": "Cells",
+    "sizes": [
+      4,
+      8,
+      16,
+      32
+    ],
+    "text": "With twice as many cells, the work becomes about three times as large here. For bubble sort it is about four times, and the gap widens as the array grows."
+  }
+}

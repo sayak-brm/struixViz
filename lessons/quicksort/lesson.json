@@ -1,0 +1,25 @@
+{
+  "order": 9,
+  "topic": "Divide and conquer",
+  "title": "Quicksort",
+  "goal": "Put one number in its final place, then sort the two sides, and say when this goes badly.",
+  "intro": [
+    "The function split takes the last number of its part as the pivot. Smaller numbers move to the left of border, and the pivot goes into the cell border.",
+    "After that, the pivot never moves again. The two sides are sorted in the same way. Dashed cells do not belong to the call of sort that is running."
+  ],
+  "change": {
+    "task": "The changed program starts with an array that is already sorted. Will this be easier or harder for quicksort? Decide first, then choose Changed at the top and compare the cells read at the last step.",
+    "answer": "Harder: 61 cells read in place of 30. The pivot is always the largest number, so one side is empty and the other side is only one cell smaller. The call tree becomes a staircase. Real programs choose the pivot in another way, for example from the middle."
+  },
+  "growth": {
+    "measure": "reads",
+    "label": "Cells",
+    "sizes": [
+      4,
+      8,
+      16,
+      32
+    ],
+    "text": "For an array in mixed order, twice as many cells mean about three times the work here. For bubble sort it is about four times."
+  }
+}

@@ -1,5 +1,6 @@
 {
-  "order": 4,
+  "order": 6,
+  "topic": "Recursion",
   "title": "Factorial with recursion",
   "goal": "Follow a function that calls itself, and explain why every call has its own n.",
   "intro": [
@@ -9,5 +10,16 @@
   "change": {
     "task": "The changed program has no check for the smallest case. What will happen? Decide first, then choose Changed at the top and check.",
     "answer": "n becomes 0, then -1, and so on. No call ever returns, so the calls pile up until the interpreter stops the program with an error. Every recursive function needs a case that does not call itself."
+  },
+  "growth": {
+    "measure": "calls",
+    "label": "n",
+    "sizes": [
+      4,
+      8,
+      16,
+      32
+    ],
+    "text": "There is one call for each number from n down to 1."
   }
 }

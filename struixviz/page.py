@@ -5,7 +5,7 @@ import json
 import os
 
 from . import engine
-from .tracer import MAX_STEPS, language_of, trace_program
+from .tracer import MAX_STEPS, CounterC, language_of, trace_program
 
 VIEWER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'viewer')
 LESSONS = os.path.join(engine.REPOSITORY, 'lessons')
@@ -72,9 +72,23 @@ def load_lesson(name):
     return json.loads(read(LESSONS, name, 'lesson.json'))
 
 
+def measure_growth(name, growth):
+    """
+    Count the work of a lesson's algorithm for several sizes.
+
+    The program growth.c uses SIZE. It can include program.c to share its functions.
+    """
+    path = os.path.join(LESSONS, name, 'growth.c')
+    code = read(path)
+    return [[size, CounterC(f'#define SIZE {size}\n{code}', path=path).count(growth['measure'])]
+            for size in growth['sizes']]
+
+
 def lesson_page(name):
-    """Build the page for a lesson: its program and the changed version."""
+    """Build the page for a lesson: its program, the changed version and how its work grows."""
     lesson = load_lesson(name)
+    if 'growth' in lesson:
+        lesson['growth']['rows'] = measure_growth(name, lesson['growth'])
     programs = [{'label': label, **trace_program(read(LESSONS, name, file), 'c', file)}
                 for label, file in (('Original', 'program.c'), ('Changed', 'changed.c'))]
     return make_page(lesson['title'], programs, lesson, True)
@@ -84,11 +98,16 @@ def build_site(folder):
     """Write all lessons and examples and a page that links to them."""
     os.makedirs(folder, exist_ok=True)
     lessons, examples = [], []
+    topic = None
     for name in lesson_ids():
         lesson = load_lesson(name)
+        if lesson['topic'] != topic:
+            topic = lesson['topic']
+            lessons.append(f'{"</ul>" if lessons else ""}<h3>{html.escape(topic)}</h3><ul>')
         write(os.path.join(folder, f'{name}.html'), lesson_page(name))
         lessons.append(f'<li><a href="{name}.html">{html.escape(lesson["title"])}</a>'
                        f'<p>{html.escape(lesson["goal"])}</p></li>')
+    lessons.append('</ul>')
     for file in sorted(os.listdir(EXAMPLES)):
         page = f'example-{file.replace(".", "-")}.html'
         write(os.path.join(folder, page), program_page(os.path.join(EXAMPLES, file)))

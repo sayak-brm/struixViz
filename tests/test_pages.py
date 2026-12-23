@@ -21,13 +21,14 @@ CONTRAST = """() => {
   const parse = text => text.match(/[\\d.]+/g).map(Number);
   const light = color => { const [r, g, b] = parse(color).map(v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
     return .2126 * r + .7152 * g + .0722 * b; };
-  const back = e => { for (; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (parse(c)[3] !== 0) return c; } return 'rgb(255,255,255)'; };
+  const back = e => { if (e.tagName === 'text' && e.parentElement.querySelector('rect')) return getComputedStyle(e.parentElement.querySelector('rect')).fill;
+    for (; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (parse(c)[3] !== 0) return c; } return 'rgb(255,255,255)'; };
   const low = [];
   for (const e of document.querySelectorAll('body *')) {
     if (!e.checkVisibility() || e.closest('.outside, :disabled') || ![...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim())) continue;
     const [a, b] = [light(getComputedStyle(e).color), light(back(e))];
     const ratio = (Math.max(a, b) + .05) / (Math.min(a, b) + .05);
-    if (ratio < 4.5) low.push(`${e.tagName}.${e.className} ${ratio.toFixed(1)}`);
+    if (ratio < 4.5) low.push(`${e.tagName}.${e.getAttribute('class')} ${ratio.toFixed(1)}`);
   }
   return low;
 }"""
@@ -83,7 +84,12 @@ class PageTest(unittest.TestCase):
             'linear-search': (3, 9, 'numbers', ['3']),
             'binary-search': (3, 9, 'a', ['6']),
             'bubble-sort': (3, 40, 'a', ['1', '2', '3', '4', '5']),
-            'factorial': (0, 9, None, ['24'])}
+            'factorial': (0, 9, None, ['24']),
+            'selection-sort': (3, 40, 'a', ['1', '2', '3', '4', '5']),
+            'insertion-sort': (3, 30, 'a', ['1', '2', '3', '4', '5']),
+            'fibonacci': (0, 20, None, ['3']),
+            'merge-sort': (3, 120, 'a', ['1', '2', '3', '4', '5', '6']),
+            'quicksort': (3, 60, 'a', ['1', '2', '3', '4', '5', '6'])}
         for name, (_, middle, array, output) in expected.items():
             with self.subTest(name):
                 tab = self.open(name)
@@ -133,6 +139,69 @@ class PageTest(unittest.TestCase):
         self.assertIn('a[0] = 4', text)
         self.assertIn('Right first time: 1 of 2', text)
         self.assertEqual(self.errors, [])
+
+    def test_every_question(self):
+        """Each question of a lesson accepts its answer. A lesson asks enough, but not too much."""
+        for name in page.lesson_ids():
+            with self.subTest(name):
+                tab = self.open(name)
+                count = tab.evaluate('questions.size')
+                self.assertTrue(2 <= count <= 24, count)
+                failed = tab.evaluate("""() => [...questions].filter(([step, question]) => {
+                    go(step);
+                    next();
+                    const text = byId('question').innerText;
+                    if (question.kind === 'line') byId('code').children[question.answer - 1].click();
+                    else {
+                        byId('question').querySelector('input').value = question.answer;
+                        byId('question').querySelector('form').requestSubmit();
+                    }
+                    return !byId('question').innerText.startsWith('Yes') || /undefined|NaN|\\$/.test(text + byId('question').innerText);
+                }).map(([step]) => step)""")
+                self.assertEqual(failed, [])
+                self.assertEqual(self.errors, [])
+
+    def test_cell_question(self):
+        tab = self.open('bubble-sort')
+        tab.evaluate("go([...questions].find(([, question]) => question.kind === 'cell')[0])")
+        tab.keyboard.press('ArrowRight')
+        self.assertIn('What will a[0] hold?', tab.locator('#question').inner_text())
+        tab.keyboard.type('x')
+        tab.keyboard.press('Enter')  # Not a number, so not counted as a try
+        tab.locator('#question input').fill('5')
+        tab.keyboard.press('Enter')
+        self.assertIn('Not 5', tab.locator('#question').inner_text())
+        tab.keyboard.type('2')
+        tab.keyboard.press('Enter')
+        self.assertIn('Yes, 2.', tab.locator('#question').inner_text())
+        self.assertIn('a[1] = 2', tab.locator('#question').inner_text())
+
+    def test_call_tree(self):
+        tab = self.open('fibonacci')
+        tab.evaluate('setMode(false)')
+        self.assertFalse(tab.locator('#calls').is_visible())
+        tab.evaluate("go(trace.steps.findIndex(step => step.event === 'return'))")
+        self.assertEqual(tab.locator('#calls .running text').all_text_contents(), ['fib(1)', '= 1'])
+        self.assertEqual(tab.locator('#calls .waiting').count(), 3)
+        tab.evaluate('go(trace.steps.length - 1)')
+        self.assertEqual(tab.locator('#calls .done').count(), 9)
+        overlaps = tab.evaluate("""() => { const boxes = [...document.querySelectorAll('#calls rect')].map(e => e.getBoundingClientRect());
+            return boxes.some((a, i) => boxes.some((b, j) => i < j && a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)); }""")
+        self.assertFalse(overlaps)
+        self.assertFalse(self.open('factorial').locator('#calls').is_visible())
+
+    def test_segments(self):
+        tab = self.open('merge-sort')
+        tab.evaluate("setMode(false); go(trace.steps.findIndex(step => step.event === 'call' && step.frames.length === 4))")
+        self.assertEqual(tab.locator('.array').first.locator('.cell.outside').count(), 4)
+        self.assertIn('outside low to high', tab.locator('.array').first.inner_text())
+        tab.evaluate("go(trace.steps.findIndex(step => step.event === 'return'))")
+        self.assertIn('sort is done', tab.locator('#story').inner_text())
+
+    def test_growth(self):
+        tab = self.open('linear-search')
+        tab.get_by_text('How does the work grow?').click()
+        self.assertEqual(tab.locator('.growth tr').last.inner_text().split(), ['32', '32'])
 
     def test_modes_and_programs(self):
         tab = self.open('binary-search')

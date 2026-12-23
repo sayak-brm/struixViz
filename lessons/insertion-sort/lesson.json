@@ -1,0 +1,25 @@
+{
+  "order": 5,
+  "topic": "Simple sorting",
+  "title": "Insertion sort",
+  "goal": "Sort the way many people sort playing cards, and say when this is fast.",
+  "intro": [
+    "The cells before i are already in order. The program takes the number at i and looks for its place among them.",
+    "Larger numbers move one cell to the right, so a gap moves to the left. The number goes into the gap."
+  ],
+  "change": {
+    "task": "The changed program starts with an array that is already sorted. How many numbers will move? Decide first, then choose Changed at the top and check.",
+    "answer": "None. Each number is compared once with its left neighbour and stays where it is. The program reads 13 cells in place of 23. Bubble sort and selection sort make the same comparisons for every order, but insertion sort is fast if the array is nearly sorted."
+  },
+  "growth": {
+    "measure": "reads",
+    "label": "Cells",
+    "sizes": [
+      4,
+      8,
+      16,
+      32
+    ],
+    "text": "For an array in mixed order, twice as many cells soon mean about four times the work."
+  }
+}
