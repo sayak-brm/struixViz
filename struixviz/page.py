@@ -34,7 +34,7 @@ def fill(template, values):
     return ''.join(result)
 
 
-def make_page(title, programs, lesson=None, learn=False):
+def make_page(title, programs, lesson=None, learn=False, live=None):
     """
     Build a page.
 
@@ -43,22 +43,26 @@ def make_page(title, programs, lesson=None, learn=False):
         programs (list): Traces with a 'label'. The page switches between them.
         lesson (dict or None): The content of a lesson.
         learn (bool): Whether the page starts in education mode.
+        live (dict or None): For a page with an editor, the folder with the 'runtime', and whether
+            the editor 'isOpen' at first. This only works on a web server.
     """
-    data = json.dumps({'programs': programs, 'lesson': lesson, 'learn': learn},
+    data = json.dumps({'title': title, 'programs': programs, 'lesson': lesson, 'learn': learn, 'live': live},
                       ensure_ascii=False, separators=(',', ':'))
     return fill(read(VIEWER, 'viewer.html'), {
         'title': html.escape(title),
         'style': read(VIEWER, 'viewer.css'),
-        'script': read(VIEWER, 'viewer.js'),
+        'script': read(VIEWER, 'viewer.js') + (read(VIEWER, 'editor.js') + read(VIEWER, 'offline.js') if live else ''),
+        'home': '<a class="home" href="index.html">struixViz</a>' if live else '',
+        'editor': read(VIEWER, 'editor.html') if live else '',
         'data': data.replace('<', '\\u003c')  # So that program text cannot end the script element
     })
 
 
-def program_page(path, learn=False, stdin='', max_steps=MAX_STEPS):
+def program_page(path, learn=False, stdin='', max_steps=MAX_STEPS, live=None, title=None):
     """Build the page for a program file."""
     name = os.path.basename(path)
     trace = trace_program(read(path), language_of(name), name, stdin, max_steps, path)
-    return make_page(name, [{'label': name, **trace}], learn=learn)
+    return make_page(title or name, [{'label': 'Sample' if title else name, **trace}], learn=learn, live=live)
 
 
 def lesson_ids():
@@ -84,33 +88,11 @@ def measure_growth(name, growth):
             for size in growth['sizes']]
 
 
-def lesson_page(name):
+def lesson_page(name, live=None):
     """Build the page for a lesson: its program, the changed version and how its work grows."""
     lesson = load_lesson(name)
     if 'growth' in lesson:
         lesson['growth']['rows'] = measure_growth(name, lesson['growth'])
     programs = [{'label': label, **trace_program(read(LESSONS, name, file), 'c', file)}
                 for label, file in (('Original', 'program.c'), ('Changed', 'changed.c'))]
-    return make_page(lesson['title'], programs, lesson, True)
-
-
-def build_site(folder):
-    """Write all lessons and examples and a page that links to them."""
-    os.makedirs(folder, exist_ok=True)
-    lessons, examples = [], []
-    topic = None
-    for name in lesson_ids():
-        lesson = load_lesson(name)
-        if lesson['topic'] != topic:
-            topic = lesson['topic']
-            lessons.append(f'{"</ul>" if lessons else ""}<h3>{html.escape(topic)}</h3><ul>')
-        write(os.path.join(folder, f'{name}.html'), lesson_page(name))
-        lessons.append(f'<li><a href="{name}.html">{html.escape(lesson["title"])}</a>'
-                       f'<p>{html.escape(lesson["goal"])}</p></li>')
-    lessons.append('</ul>')
-    for file in sorted(os.listdir(EXAMPLES)):
-        page = f'example-{file.replace(".", "-")}.html'
-        write(os.path.join(folder, page), program_page(os.path.join(EXAMPLES, file)))
-        examples.append(f'<li><a href="{page}">{html.escape(file)}</a></li>')
-    write(os.path.join(folder, 'index.html'), fill(read(VIEWER, 'index.html'), {
-        'style': read(VIEWER, 'viewer.css'), 'lessons': '\n'.join(lessons), 'examples': '\n'.join(examples)}))
+    return make_page(lesson['title'], programs, lesson, True, live)

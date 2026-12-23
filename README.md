@@ -50,7 +50,25 @@ python struixViz.py hello.c --open
 
 This makes `hello.viz.html`. It is a single file that works offline, so you can also send it to someone.
 
-When you change your program, run the command again to update the page.
+When you change your program, run the command again to update the page. Or use the editor:
+
+## Edit and run in the browser
+
+```sh
+python struixViz.py --site site --editor --serve --open
+```
+
+This opens the lessons with an **Edit** button on each page, and a page for your own programs. Change the code, type the
+input if the program reads any, and press **Run**. Mistakes are listed with their lines.
+
+- Programs run in your browser, in a part of it that has no access to your files. Nothing is sent anywhere.
+- The first run takes a few seconds, because it loads Python (about 6 MB compressed). Later runs are fast. The pages also
+  work without a connection after that.
+- **Stop** ends a program at any time. The page also stops a program after 10 seconds, 2,000 steps or 100,000 characters
+  of output. An array can have 40,000 bytes, and `malloc` gives 1,000,000 bytes in all.
+- Your text is kept in the browser, so it is still there after a reload.
+
+The first command downloads 14 MB once. The site is only visible on your own computer, until you press Ctrl+C.
 
 ## Two ways to use a page
 
@@ -130,6 +148,7 @@ python tests/test_tracer.py
 python -m pip install playwright
 python -m playwright install chromium
 python tests/test_pages.py
+python tests/test_site.py
 ```
 
 A lesson is a folder in `lessons` with a program, a changed version of it and a `lesson.json` with the text. The

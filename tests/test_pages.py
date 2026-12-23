@@ -9,7 +9,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from struixviz import page
+from struixviz import page, site
 
 try:
     from playwright.sync_api import sync_playwright
@@ -42,7 +42,7 @@ class PageTest(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         cls.addClassCleanup(folder.cleanup)
         cls.folder = pathlib.Path(folder.name)
-        page.build_site(cls.folder)
+        site.build(cls.folder)
         playwright = sync_playwright().start()
         cls.addClassCleanup(playwright.stop)
         browser = playwright.chromium.launch(channel=os.environ.get('BROWSER_CHANNEL') or None)
