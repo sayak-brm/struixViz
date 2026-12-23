@@ -239,7 +239,8 @@ class LiveTest(unittest.TestCase):
         for code, line, text in (('int main() {\nint x = 1\nreturn x; }', 3, "wrong before 'return'"), ('int main() {', None, 'too early'),
                                  ('#include <foo.h>\nint main() { return 0; }', 1, "'foo.h' is not available. You can use limits.h"),
                                  ('int main() {\nint a[100000]; return 0; }', 2, "'a' is too large"), ('#include "../live.py"\nint main() { return 0; }', 1, 'is not available'), ('', None, "no function 'main'"),
-                                 ('#if 1\nint main() { return 0; }', 1, 'Unterminated'), ('int x = ;', None, 'cannot be understood')):
+                                 ('#if 1\nint main() { return 0; }', 1, 'Unterminated'), ('int main() {\nint x = ;\n}', 2, "wrong before ';'"),
+                                 ('int main() {\nif () return 1; }', 2, "wrong before ')'"), ('int main() { return 0; }\n}', 2, 'too much')):
             with self.subTest(code):
                 error, = self.run_live(code)
                 self.assertEqual(error['line'], line)

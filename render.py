@@ -61,7 +61,7 @@ def render(args):
         if unknown:
             raise renderer.RenderError(f"There is no view '{unknown[0]}'. Views: {', '.join(renderer.VIEWS)}")
     formats = [renderer.format_of(path) for path in args.output]
-    code = sys.stdin.read() if args.file == '-' else read(args.file)
+    code = sys.stdin.buffer.read().decode('utf-8-sig') if args.file == '-' else read(args.file)
     name = 'program.c' if args.file == '-' else os.path.basename(args.file)
     stdin = read(args.input) if args.input else (args.stdin or '').replace('\\n', '\n')
     trace = renderer.run_program(code, stdin, name, args.max_steps, args.timeout)
@@ -85,7 +85,7 @@ def render(args):
     if 'limit' in last:
         print(f"Note: The program was stopped after {last['limit']}.", file=sys.stderr)
     if last['event'] == 'error':
-        print(f"{name}:{renderer.line_of(trace, last)}: {last['message']}", file=sys.stderr)
+        print(renderer.printable(f"{name}:{renderer.line_of(trace, last)}: {last['message']}"), file=sys.stderr)
         return STOPPED
     return 0
 

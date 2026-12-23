@@ -99,6 +99,10 @@ def run(code, stdin, name='your program', max_steps=MAX_STEPS):
     except TraceError as e:
         messages = str(e).removeprefix('Compilation failed:\nError: ').split('\nError: ')
         return json.dumps({'errors': [explain(message) for message in messages]})
+    except RecursionError:
+        return json.dumps({'errors': [{'message': 'The program has too many parts inside each other', 'line': None}]})
+    except Exception as e:  # A mistake in the compiler, which should not look like a crash of the page
+        return json.dumps({'errors': [{'message': f'The compiler cannot handle this program ({type(e).__name__}: {e})', 'line': None}]})
 
 
 if __name__ == '__main__':  # Started by render.py

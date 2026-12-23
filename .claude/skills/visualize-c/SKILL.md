@@ -35,6 +35,10 @@ If Chrome or Edge is installed, the last command is not needed.
    ```
 
    Each line has the step number, the C line and what comes next: `   18  line 9      next: a[j + 1] = old`.
+
+   **The line of a `for` loop has several steps:** the start once, then the check before each turn and the update after it.
+   Each counts for `line:N:K`. So for a loop in line 5, `line:5:1` is `int i = 0`, `line:5:2` the first check, and
+   `line:5:3` the first update. Use the list to find the right one.
 3. **Write the files.** The extension gives the format, and `-o` can be repeated:
 
    ```sh
@@ -81,7 +85,7 @@ variable matters, such as the value that a sort holds while it moves others.
 | exit code | meaning | what to do |
 |---|---|---|
 | 0 | Files written | |
-| 1 | Nothing written. The reason is in the error output, for C as `sort.c:7: message` | Correct the code, or change what is not supported |
+| 1 | Nothing written. The reason is in the error output, for C as `sort.c:7: message`. A few have no line, such as a missing `main` or `}` | Correct the code, or change what is not supported |
 | 2 | Wrong arguments | |
 | 3 | Files written, but the program stops with an error, given as `sort.c:7: message` | This is often what the user asks about. The last step shows the mistake |
 
@@ -94,7 +98,7 @@ A note tells you if the program was stopped at the step limit. Then the run is n
 - **It is not a full C compiler.** Unions, `enum`, `goto`, `realloc`, pointers to functions and `main(argc, argv)` do not
   work. Numbers do not overflow. Do not use it to prove how a real compiler behaves.
 - A variable can have 40,000 bytes, and `malloc` gives 1,000,000 bytes in all. The output ends after 100,000 characters.
-- Images show the first 100 cells of an array, and up to 40 structs of a type. A GIF has at most 150 pictures; for longer
+- Images show the first 100 cells of an array, up to 40 structs of a type, the last 20 lines of the output and 8 calls. A GIF has at most 150 pictures; for longer
   runs it takes every second or third step and says so.
 
 ## Help the picture

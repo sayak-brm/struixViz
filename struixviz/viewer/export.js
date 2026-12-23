@@ -131,5 +131,6 @@
   const image = document.createElementNS(NS, 'svg');
   for (const [name, value] of Object.entries({width: Math.ceil(width), height: Math.ceil(height), viewBox: `0 0 ${Math.ceil(width)} ${Math.ceil(height)}`, role: 'img'})) image.setAttribute(name, value);
   image.append(...shapes);
-  return new XMLSerializer().serializeToString(image);
+  // XML does not allow control characters and halves of surrogate pairs, which a program can print
+  return new XMLSerializer().serializeToString(image).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|\p{Surrogate}/gu, '\ufffd');
 }

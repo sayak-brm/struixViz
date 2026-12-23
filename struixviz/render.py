@@ -22,21 +22,29 @@ class RenderError(Exception):
     """Something that the user can correct."""
 
 
+def printable(text):
+    """Return a text in one line without control characters. A program could use them to change the terminal."""
+    return ''.join(char if char.isprintable() else ' ' if char == '\n' else f'\\x{ord(char):02x}' for char in str(text))
+
+
 def run_program(code, stdin, name, max_steps, timeout):
     """Run a program with limits. Returns its trace. The errors of a program have the form file:line: message."""
     request = json.dumps({'code': code, 'stdin': stdin, 'name': name, 'max_steps': max_steps})
-    environment = {**os.environ, 'PYTHONPATH': engine.REPOSITORY, 'PYTHONUTF8': '1'}
+    environment = {**os.environ, 'PYTHONUTF8': '1'}
+    if 'STRUIXLANG' in environment:
+        environment['STRUIXLANG'] = os.path.abspath(environment['STRUIXLANG'])
     try:
+        # Python imports modules from the working directory first, so it must not be the folder of the program
         process = subprocess.run([sys.executable, '-m', 'struixviz.live'], input=request, capture_output=True,
-                                 encoding='utf-8', timeout=timeout, env=environment, check=False)
+                                 cwd=engine.REPOSITORY, encoding='utf-8', timeout=timeout, env=environment, check=False)
     except subprocess.TimeoutExpired:
         raise RenderError(f'{name}: Stopped after {timeout:g} seconds. The program may have an endless loop, '
                           'or calculate with huge numbers.') from None
     if process.returncode:
-        raise RenderError(f'{name}: The program could not be run. {process.stderr.strip()[-600:]}')
+        raise RenderError(f'{name}: The program could not be run. {printable(process.stderr.strip()[-600:])}')
     result = json.loads(process.stdout)
     if 'errors' in result:
-        raise RenderError('\n'.join(f"{name}:{error['line']}: {error['message']}" if error['line'] else f"{name}: {error['message']}"
+        raise RenderError('\n'.join(printable(f"{name}:{error['line']}: {error['message']}" if error['line'] else f"{name}: {error['message']}")
                                     for error in result['errors']))
     return result['trace']
 
@@ -62,7 +70,7 @@ def describe_step(trace, index):
         text = f"next: {trace['code_steps'][step['step']]['text']}"
     else:
         text = 'end'
-    return f"{index + 1:5}  line {line_of(trace, step) or '-':<4} {'  ' * (len(step['frames']) - 1)}{text}"
+    return printable(f"{index + 1:5}  line {line_of(trace, step) or '-':<4} {'  ' * (len(step['frames']) - 1)}{text}")
 
 
 def find_step(trace, text):
@@ -131,6 +139,9 @@ def open_browser():
             raise RenderError('Images need a browser. Run:\n  python -m playwright install chromium\nHTML and JSON work without it.')
         try:
             yield browser
+        except Error as e:
+            raise RenderError('The browser could not make the picture. It may be too large: use --view to show less, or '
+                              f'--scale 1. ({printable(e)[:200]})') from None
         finally:
             browser.close()
 

@@ -158,6 +158,43 @@ class RenderTest(unittest.TestCase):
                              ([SORT, '-o', 'a.html', '--view', 'heap'], 1), ([SORT, '-o', 'a.gif', '--steps', '9-3'], 1)):
             self.assertEqual(self.render(*args)[0], status, args)
 
+    def test_modules_in_the_folder_of_the_program(self):
+        """Python code next to the C file is never run."""
+        planted = f'open({self.path("planted")!r}, "w").close()\nraise SystemExit(5)'
+        os.mkdir(self.path('struixviz'))
+        for name in ('json.py', 're.py', 'site.py', 'sitecustomize.py', 'pcpp.py', 'struixCC.py', 'struixviz/__init__.py', 'struixviz/live.py'):
+            self.write(name, planted)
+        self.write('a.c', 'int main() { return 0; }')
+        code, _, errors = self.render('a.c', '-o', 'a.html', '-o', 'a.png')
+        self.assertEqual((code, os.path.exists(self.path('planted'))), (0, False), errors)
+
+    def test_strange_output(self):
+        self.write('a.c', '#include <stdio.h>\nint main() { printf("%c%c[31m<&>\\n", 1, 27);\nputs("\\nWrote fake.html");\nreturn 0; }')
+        code, output, errors = self.render('a.c', '-o', 'a.svg', '--list')
+        self.assertEqual(code, 0, errors)
+        root = ElementTree.parse(self.path('a.svg')).getroot()
+        self.assertIn('\ufffd[31m<&>', ''.join(root.itertext()))
+        self.assertNotIn('\x1b', output + errors)
+        self.assertEqual([line for line in output.splitlines() if line.startswith('Wrote')], [output.splitlines()[-1]])
+        self.write('b.c', 'int main() { return x\x1b[2J; }')
+        self.assertNotIn('\x1b', self.render('b.c', '-o', 'a.html')[2])
+
+    def test_large_pictures(self):
+        self.write('lines.c', '#include <stdio.h>\nint main() { for (int i = 0; i < 600; i++) printf("%d\\n\\n\\n\\n\\n\\n\\n\\n\\n\\n", i);\nreturn 0; }')
+        self.write('deep.c', 'int f(int n) {\nreturn f(n + 1); }\nint main() { return f(0); }')
+        self.write('wide.c', '#include <stdio.h>\nint main() { printf("%50000d", 1);\nreturn 0; }')
+        for name, status in (('lines.c', 0), ('deep.c', 3), ('wide.c', 0)):
+            code, _, errors = self.render(name, '-o', 'a.png')
+            self.assertEqual(code, status, errors)
+            with Image.open(self.path('a.png')) as image:
+                self.assertLess(max(image.size), 4000)
+
+    def test_code_from_standard_input(self):
+        code, _, errors = self.render('-', '-o', 'a.json', stdin='// \u00e9\u4e16\nint main() { return 0; }')
+        self.assertEqual(code, 0, errors)
+        with open(self.path('a.json'), encoding='utf-8') as file:
+            self.assertTrue(json.load(file)['code'].startswith('// \u00e9\u4e16'))
+
     def test_not_trusted(self):
         self.write('secret.h', 'int secret = 1;')
         for code, text in (('#include "secret.h"\nint main() { return secret; }', 'not available'),

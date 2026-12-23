@@ -14,6 +14,8 @@ const NODES_IN_GRAPH = 12;
 const NODES_IN_LINKED = 40;
 const CHARACTERS_IN_TEXT = 200;
 const LINES_IN_IMAGE = 36;
+const OUTPUT_IN_IMAGE = {lines: 20, characters: 1200};
+const CALLS_IN_IMAGE = 8;
 const byId = id => document.getElementById(id);
 
 /** Puts the calls into the steps, which only have their numbers. */
@@ -858,6 +860,9 @@ function drawFrames(step, previous) {
     return make('div', isCurrent ? 'frame current' : 'frame', make('h3', '', functionLabel(frame.function), ' ', make('small', '', note)),
       drawVariables(frame.variables, frame.function, step, before, previous));
   }).reverse();
+  if (OPTIONS.isImage && calls.length > CALLS_IN_IMAGE) {
+    calls.splice(CALLS_IN_IMAGE - 1, calls.length - CALLS_IN_IMAGE, make('p', 'frame note', `${calls.length - CALLS_IN_IMAGE} more calls`));
+  }
   byId('frames').replaceChildren(...(calls.length || panels.length ? [make('h2', '', calls.length ? 'Calls and variables' : 'Variables')] : []),
     ...calls, ...panels);
 }
@@ -988,10 +993,18 @@ function drawStack(step) {
 }
 
 function drawOutput(step) {
-  const before = trace.steps.slice(0, current).map(other => other.printed || '').join('');
+  let before = trace.steps.slice(0, current).map(other => other.printed || '').join('');
+  let printed = step.printed || '';
   const panel = byId('output');
-  panel.hidden = !before && !step.printed;
-  panel.replaceChildren(make('h2', '', 'Output'), make('pre', '', before, step.printed ? make('span', 'new', step.printed) : null));
+  panel.hidden = !before && !printed;
+  if (OPTIONS.isImage) {
+    const shorten = text => text.split('\n').slice(-OUTPUT_IN_IMAGE.lines).join('\n').slice(-OUTPUT_IN_IMAGE.characters);
+    const all = before + printed;
+    printed = shorten(printed);
+    before = shorten(all).slice(0, -printed.length || undefined);
+    if (before.length + printed.length < all.length) before = `… (the start is left out)\n${before}`;
+  }
+  panel.replaceChildren(make('h2', '', 'Output'), make('pre', '', before, printed ? make('span', 'new', printed) : null));
 }
 
 function drawCount() {
