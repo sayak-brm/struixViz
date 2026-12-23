@@ -1,2 +1,2 @@
-pcpp>=1.30,<2
+pcpp==1.30
 pycparser>=3.0,<4
