@@ -1,15 +1,17 @@
 """
-Runs a program that was typed into the page. This runs in the browser, in a web worker.
+Runs a program that is not trusted: one that was typed into the page, or one that an agent renders.
 
-The program cannot leave the worker, but it can use up its memory. So there are limits, in
-addition to those of the tracer. The page ends the worker if a program takes too long.
+In the page, this runs in a web worker. render.py runs it as a process of its own. The program has
+no access to files, networks or Python, but it can use up memory. So there are limits, in addition
+to those of the tracer. The page and render.py end a program that takes too long.
 """
 
 import json
 import os
 import re
+import sys
 
-from .tracer import CTracer, ProgramError, TraceError, ViewCompiler
+from .tracer import MAX_STEPS, CTracer, ProgramError, TraceError, ViewCompiler
 
 from struixCPP import INCLUDE_DIR  # noqa: E402  The tracer makes it importable
 
@@ -29,7 +31,7 @@ class LiveCompiler(ViewCompiler):
 
     def declare_variable(self, name, var_type, *args, **options):
         if (self.is_array(var_type) or self.is_struct(var_type)) and self.size_of(var_type) > MAX_VARIABLE:
-            self.error(f"'{name}' is too large for this page, which has room for {MAX_VARIABLE} bytes in a variable",
+            self.error(f"'{name}' is too large: a variable can have {MAX_VARIABLE} bytes here",
                        self.declaration)
         return super().declare_variable(name, var_type, *args, **options)
 
@@ -40,8 +42,8 @@ class LiveTracer(CTracer):
     compiler_class = LiveCompiler
     compiler_options = {'restrict_includes': True}
 
-    def __init__(self, code):
-        super().__init__(code)
+    def __init__(self, code, max_steps=MAX_STEPS):
+        super().__init__(code, max_steps)
         self.terp.addWords({
             'REQUESTUNSAFE': self.refuse,
             'C.MALLOC': self.limit('C.MALLOC', lambda stack: stack[-1]),
@@ -55,7 +57,7 @@ class LiveTracer(CTracer):
 
     def explain(self, error):
         if isinstance(error, PermissionError):
-            return 'Python code, files and networks are not available on this page'
+            return 'Python code, files and networks are not available here'
         return super().explain(error)
 
     def limit(self, name, size_of):
@@ -69,7 +71,7 @@ class LiveTracer(CTracer):
             def allocate(terp):
                 used = sum(block.heap.size for block in terp.heap.values())
                 if used + size_of(terp.stack) > MAX_HEAP:
-                    raise ProgramError(f'{name[2:].lower()}: This page has room for {MAX_HEAP} bytes')
+                    raise ProgramError(f'{name[2:].lower()}: There are only {MAX_HEAP} bytes here')
                 helper(terp)
             terp.stack.append(allocate)
         word.immediate = True
@@ -90,10 +92,14 @@ def explain(message):
     return {'message': text, 'line': int(line) if line else None}
 
 
-def run(code, stdin):
+def run(code, stdin, name='your program', max_steps=MAX_STEPS):
     """Compile and run a program. Returns JSON with either the trace or a list of errors."""
     try:
-        return json.dumps({'trace': LiveTracer(code.replace('\r\n', '\n')).trace('your program', stdin)})
+        return json.dumps({'trace': LiveTracer(code.replace('\r\n', '\n'), max_steps).trace(name, stdin)})
     except TraceError as e:
         messages = str(e).removeprefix('Compilation failed:\nError: ').split('\nError: ')
         return json.dumps({'errors': [explain(message) for message in messages]})
+
+
+if __name__ == '__main__':  # Started by render.py
+    sys.stdout.write(run(**json.loads(sys.stdin.read())))

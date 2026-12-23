@@ -250,8 +250,8 @@ class LiveTest(unittest.TestCase):
         head = '#include <stdio.h>\n#include <stdlib.h>\n#include <struix.h>\nint main() { '
         for body, key, text in (('while (1) ;', 'limit', '2000 steps'), ('for (;;) printf("%1000d", 1);', 'limit', '100000 characters'),
                                 ('int a[9000]; for (int i = 0; ; i = (i + 1) % 9000) a[i] = i;', 'limit', 'the arrays are large'),
-                                ('malloc(2000000);', 'message', 'malloc: This page has room'),
-                                ('while (1) calloc(1000, 100);', 'message', 'calloc: This page has room'),
+                                ('malloc(2000000);', 'message', 'malloc: There are only'),
+                                ('while (1) calloc(1000, 100);', 'message', 'calloc: There are only'),
                                 ('REQUESTUNSAFE();', 'message', 'not available'), ('PYEXEC("1");', 'message', 'not available')):
             with self.subTest(body):
                 self.assertIn(text, self.run_live(head + body + ' return 0; }', 'Y\n')[key])

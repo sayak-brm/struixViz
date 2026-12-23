@@ -22,16 +22,16 @@
   <section id="lesson" class="lesson" hidden></section>
   <div class="work">
     {{editor}}
-    <section class="code" aria-label="Program"><ol id="code"></ol></section>
+    <section class="code" data-view="code" aria-label="Program"><ol id="code"></ol></section>
     <section class="picture" aria-label="Data">
-      <p id="story" class="story" aria-live="polite"></p>
+      <p id="story" class="story" data-view="story" aria-live="polite"></p>
       <div id="question" class="question" aria-live="polite" hidden></div>
-      <div id="arrays"></div>
+      <div id="arrays" data-view="arrays"></div>
       <div id="structs"></div>
-      <div id="calls"></div>
+      <div id="calls" data-view="calls"></div>
       <div id="stack"></div>
-      <div id="frames"></div>
-      <div id="output"></div>
+      <div id="frames" data-view="stack"></div>
+      <div id="output" data-view="output"></div>
     </section>
   </div>
 </main>

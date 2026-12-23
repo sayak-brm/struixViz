@@ -34,7 +34,7 @@ def fill(template, values):
     return ''.join(result)
 
 
-def make_page(title, programs, lesson=None, learn=False, live=None):
+def make_page(title, programs, lesson=None, learn=False, live=None, options=None):
     """
     Build a page.
 
@@ -45,8 +45,10 @@ def make_page(title, programs, lesson=None, learn=False, live=None):
         learn (bool): Whether the page starts in education mode.
         live (dict or None): For a page with an editor, the folder with the 'runtime', and whether
             the editor 'isOpen' at first. This only works on a web server.
+        options (dict or None): How to show the page: 'views' (a list, None for all), 'theme' ('light' or
+            'dark'), 'step' (from 0), 'isEmbedded' (without the title) and 'isImage' (without controls).
     """
-    data = json.dumps({'title': title, 'programs': programs, 'lesson': lesson, 'learn': learn, 'live': live},
+    data = json.dumps({'title': title, 'programs': programs, 'lesson': lesson, 'learn': learn, 'live': live, 'options': options},
                       ensure_ascii=False, separators=(',', ':'))
     return fill(read(VIEWER, 'viewer.html'), {
         'title': html.escape(title),

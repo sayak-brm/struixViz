@@ -16,7 +16,7 @@
   --mono: ui-monospace, "Cascadia Mono", Consolas, "DejaVu Sans Mono", Menlo, monospace;
 }
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not([data-theme="light"]) {
     --page: #101a1c;
     --panel: #182528;
     --ink: #e4eeec;
@@ -32,6 +32,24 @@
     --bad: #ff8f96;
   }
 }
+/* The same colours, for a page that is always dark */
+:root[data-theme="dark"] {
+  --page: #101a1c;
+  --panel: #182528;
+  --ink: #e4eeec;
+  --soft: #9db1b1;
+  --line: #35484b;
+  --next: #6b4f0c;
+  --ran: #26373a;
+  --main: #5cc9bf;
+  --on-main: #08211f;
+  --read: #8ab8ff;
+  --write: #ff9d78;
+  --write-back: #4a2618;
+  --bad: #ff8f96;
+}
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] { color-scheme: light; }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 body {
@@ -264,6 +282,27 @@ main { flex: 1; padding: 0 20px 20px; }
 .link { border: 0; background: none; padding: 0; min-height: 28px; text-decoration: underline; font-weight: 600; }
 .runNote { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; border-left: 5px solid var(--bad); padding-left: 12px; }
 .index .try { font-size: 1.1rem; }
+
+/* Pages in other pages, and images */
+[data-off] { display: none !important; }
+.embedded .top { display: none; }
+.embedded main { padding-top: 16px; }
+.one-column .work { grid-template-columns: minmax(0, 1fr); }
+.image { min-height: 0; }
+.image .controls { display: none; }
+.image { display: block; }
+.image main { padding: 20px; width: max-content; }
+.image .cells { flex-wrap: wrap; max-width: 940px; }
+.image .code { position: static; max-height: none; overflow: visible; }
+.image .code ol { min-width: 0; }
+.image .work { grid-template-columns: max-content max-content; }
+.image.one-column .work { grid-template-columns: max-content; }
+.image .picture { grid-template-columns: max-content; }
+.image .story { max-width: 620px; }
+.image .frame, .image #output { max-width: 620px; }
+.image :is(.cells, .diagram, .grid, #output pre) { overflow: visible; max-height: none; }
+.image .stepNumber { display: block; color: var(--soft); font-size: .875rem; }
+.image * { transition: none !important; }
 
 @media (max-width: 800px) {
   .top { padding: 8px 12px; }

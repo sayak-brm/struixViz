@@ -12,9 +12,8 @@ const CALLS_IN_TREE = 64;
 const CELLS_IN_TREE = 31;
 const NODES_IN_GRAPH = 12;
 const NODES_IN_LINKED = 40;
-const CELLS_IN_ARRAY = 300;
-const LINES_IN_GRID = 40;  // Rows and columns
 const CHARACTERS_IN_TEXT = 200;
+const LINES_IN_IMAGE = 36;
 const byId = id => document.getElementById(id);
 
 /** Puts the calls into the steps, which only have their numbers. */
@@ -42,6 +41,11 @@ function make(tag, className, ...children) {
   element.append(...children.filter(child => child !== null && child !== undefined));
   return element;
 }
+
+const OPTIONS = DATA.options || NOTHING;
+const CELLS_IN_ARRAY = OPTIONS.isImage ? 100 : 300;
+const LINES_IN_GRID = OPTIONS.isImage ? 24 : 40;  // Rows and columns
+const isShown = view => !OPTIONS.views || OPTIONS.views.includes(view);
 
 // Reading the trace
 
@@ -820,7 +824,8 @@ function drawPointers(step) {
 
 function drawStructs(step) {
   const panel = byId('structs');
-  const parts = trace.language === 'c' ? [...drawPointers(step), ...drawLinked(step), ...drawTables(step)] : [];
+  const parts = trace.language !== 'c' ? [] : [...isShown('pointers') ? drawPointers(step) : [],
+    ...isShown('structs') ? [...drawLinked(step), ...drawTables(step)] : []];
   panel.replaceChildren(...parts);
   panel.hidden = !parts.length;
 }
@@ -898,7 +903,7 @@ function drawDiagram(description, boxes, lines, size) {
       svg('rect', {x: box.x - box.width / 2, y: box.y - 20, width: box.width, height: 40, rx: 6}),
       svg('text', {x: box.x, y: box.y + (box.detail ? -3 : 5)}, box.label),
       ...(box.detail ? [svg('text', {x: box.x, y: box.y + 13, class: 'detail'}, box.detail)] : []))),
-    ...boxes.filter(box => box.above).map(box => svg('text', {x: box.x, y: box.y - 26, class: 'above'}, box.above))));
+    ...boxes.filter(box => box.above).map(box => svg('text', {x: box.x, y: box.y - 28, class: 'above'}, box.above))));
 }
 
 /**
@@ -1013,6 +1018,7 @@ function draw() {
   drawFrames(step, previous);
   drawOutput(step);
   drawCount();
+  if (OPTIONS.isImage) drawImageParts();
   byId('slider').value = current;
   byId('back').disabled = byId('first').disabled = current === 0;
   byId('next').disabled = current === trace.steps.length - 1;
@@ -1239,7 +1245,8 @@ function openProgram(index) {
   [...byId('programs').children].forEach((button, other) => button.setAttribute('aria-pressed', other === index));
   byId('modes').hidden = trace.language !== 'c';
   byId('slider').max = trace.steps.length - 1;
-  byId('barsLabel').hidden = !trace.contents.some(items => canHaveBars(items));
+  byId('barsLabel').hidden = !trace.steps.some(step => Object.keys(step.blocks).some(number =>
+    !about(number).struct && !about(number).isVariable && about(number).type !== 'c' && canHaveBars(content(step, number))));
   drawCode();
   setMode(learning && trace.language === 'c');
 }
@@ -1279,6 +1286,25 @@ function drawProgramButtons() {
   }));
 }
 
+/** Changes the page for an image: the number of the step, and only the lines of a long program around the current one. */
+function drawImageParts() {
+  if (isShown('story')) byId('story').prepend(make('span', 'stepNumber', `Step ${current + 1} of ${trace.steps.length}`));
+  const lines = [...byId('code').children];
+  if (lines.length <= LINES_IN_IMAGE) return;
+  const marked = lines.findIndex(line => /next|failed|ran/.test(line.className) && !(line.className === 'ran' && lines.some(other => other.classList.contains('next'))));
+  const first = Math.max(0, Math.min(lines.length - LINES_IN_IMAGE, marked - LINES_IN_IMAGE / 2));
+  lines.forEach((line, index) => { line.hidden = index < first || index >= first + LINES_IN_IMAGE; });
+}
+
+function applyOptions() {
+  if (OPTIONS.theme) document.documentElement.dataset.theme = OPTIONS.theme;
+  document.body.classList.toggle('embedded', Boolean(OPTIONS.isEmbedded || OPTIONS.isImage));
+  document.body.classList.toggle('image', Boolean(OPTIONS.isImage));
+  document.body.classList.toggle('one-column', !isShown('code') || (OPTIONS.views || []).length === 1);
+  for (const panel of document.querySelectorAll('[data-view]')) panel.toggleAttribute('data-off', !isShown(panel.dataset.view));
+  if (OPTIONS.step) go(OPTIONS.step);
+}
+
 function start() {
   byId('title').textContent = DATA.title;
   drawProgramButtons();
@@ -1308,6 +1334,7 @@ function start() {
   });
   drawLesson();
   openProgram(0);
+  applyOptions();
 }
 
 start();
