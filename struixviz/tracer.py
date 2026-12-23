@@ -4,6 +4,7 @@ import contextlib
 import io
 import json
 import math
+import os
 import re
 import sys
 
@@ -12,6 +13,7 @@ from . import engine
 engine.load()
 
 from struixCC import CompilationError, StruixCC  # noqa: E402
+from struixLang.struixMemory import UNSET, Block, Pointer  # noqa: E402
 from struixLang.struixPrimitives import AddWords  # noqa: E402
 from struixLang.struixTerp import ControlSignal, Observer, Terp  # noqa: E402
 
@@ -129,7 +131,6 @@ class Tracer(Observer):
         """Replacement for ITEM that records the access."""
         terp.stack.require(2)
         index, items = terp.stack.pop(), terp.stack.pop()
-        self.check_index(items, index)
         value = items[index]
         self.note(self.reads, items, index)
         terp.stack.append(value)
@@ -138,13 +139,9 @@ class Tracer(Observer):
         """Replacement for STORE_ITEM that records the access."""
         terp.stack.require(3)
         index, items, value = terp.stack.pop(), terp.stack.pop(), terp.stack.pop()
-        self.check_index(items, index)
         items[index] = value
         self.note(self.writes, items, index)
         terp.stack.append(items)
-
-    def check_index(self, items, index):
-        """Raise an error for an index that the language does not allow."""
 
     def note(self, accesses, items, index):
         if isinstance(items, list) and isinstance(index, int):
@@ -197,6 +194,10 @@ class Tracer(Observer):
             blocks[number] = index
         return blocks
 
+    def snapshot_memory(self, found):
+        """Return the parts of a step that describe the lists."""
+        return {'blocks': self.snapshot_blocks(found)}
+
     def encode_items(self, items, found):
         return [self.encode(item, found) for item in items]
 
@@ -215,7 +216,7 @@ class Tracer(Observer):
         step = {'event': event, 'frames': self.snapshot_frames(found), **self.state(found), **details}
         if result is not NO_RESULT:
             step['value'] = self.encode(result, found)
-        step['blocks'] = self.snapshot_blocks(found)
+        step.update(self.snapshot_memory(found))
         for key, value in (('reads', self.reads), ('writes', self.writes),
                            ('printed', text[self.printed_length:])):
             if value:
@@ -236,12 +237,15 @@ class Tracer(Observer):
                 call = json.dumps({
                     'function': frame.name,
                     'line': frame.line,
-                    'variables': {variable.name: self.encode(interrupted.get(variable, variable.val), found)
-                                  for variable in self.frame_variables(frame)}
+                    **self.encode_variables({variable.name: interrupted.get(variable, variable.val)
+                                             for variable in self.frame_variables(frame)}, found)
                 })
                 snapshots.append(self.calls.setdefault(call, len(self.calls)))
             interrupted.update(frame.saved)
         return snapshots[::-1]
+
+    def encode_variables(self, values, found):
+        return {'variables': {name: self.encode(value, found) for name, value in values.items()}}
 
     def frame_variables(self, frame):
         return frame.variables
@@ -294,13 +298,19 @@ class CTracer(Tracer):
         if main.param_types:
             raise TraceError("Parameters of 'main' are not supported.")
         self.info = compiler.trace
+        self.struct_codes, self.is_same_type = compiler.struct_codes, compiler.is_same_type
+        self.is_ending = False
         self.functions = {function.word: function for function in compiler.linked_functions.values()}
         # Steps in headers are not shown, as the page only has the code of one file
         self.main_file = next(step['file'] for step in self.info.steps if step['function'] == 'main')
         self.views = [{'kind': view['kind'], 'arguments': view['arguments']}
                       for view in compiler.views if view['file'] == self.main_file]
         self.globals = []
-        self.terp.addWords({'V.STEP': self.step})
+        self.terp.addWords({
+            'V.STEP': self.step,
+            'M.ITEM': self.watch('M.ITEM', self.reads_of, 2),
+            'M.PUT': self.watch('M.PUT', self.writes_of, 3)
+        })
 
     def run(self):
         self.terp.run(self.compiled, PROGRAM)
@@ -324,32 +334,162 @@ class CTracer(Tracer):
         self.frames[-1].scope = step['variables']
         self.record('call' if step['kind'] == 'call' else 'line', step=number)
 
+    def leave(self, terp, error):
+        if error is None and len(self.frames) == 1:
+            self.is_ending = True
+        super().leave(terp, error)
+
+    # Memory
+
+    def reads_of(self):
+        return self.reads
+
+    def writes_of(self):
+        return self.writes
+
+    def watch(self, name, accesses_of, count):
+        """
+        Return a replacement for a word that uses a cell, which records the access.
+
+        The word reads its C position when the program is loaded and leaves a helper that does the work.
+        """
+        original = self.terp.lookup(name)
+
+        def word(terp):
+            if not terp.isCompiling():
+                original(terp)  # A global initializer
+                return
+            original(terp)
+            helper = terp.stack.pop()
+
+            def watched(terp):
+                terp.stack.require(count)
+                base, index = terp.stack[-2:]
+                helper(terp)
+                self.note(accesses_of(), base, index)
+            terp.stack.append(watched)
+        word.immediate = True
+        return word
+
+    @staticmethod
+    def find_cell(base, index):
+        """Return the block and index of a value, or None for a row of a matrix or a whole struct."""
+        if isinstance(base, Pointer):
+            base, index = base.block, base.index + index
+        return (base, index) if isinstance(base, Block) and not isinstance(base[index], Block) else None
+
+    def note(self, accesses, items, index):
+        cell = self.find_cell(items, index)
+        if cell:
+            accesses.append([self.block_number(cell[0]), cell[1]])
+
+    def encode(self, value, found):
+        """Turn a C value into JSON. A pointer is {'to': [block number, index]}."""
+        if value is UNSET:
+            return None
+        if isinstance(value, Pointer):
+            found.append(value.block)
+            return {'to': [self.block_number(value.block), value.index]}
+        return super().encode(value, found)
+
+    def encode_variables(self, values, found):
+        """Also tell which variables have a block of their own, because a pointer can refer to them."""
+        boxes = {name: self.block_number(value) for name, value in values.items()
+                 if isinstance(value, Block) and value.is_variable}
+        for name in boxes:
+            found.append(values[name])
+        encoded = super().encode_variables({name: value[0] if name in boxes else value for name, value in values.items()}, found)
+        return {**encoded, 'boxes': boxes} if boxes else encoded
+
+    def snapshot_memory(self, found):
+        """Also tell which blocks are gone, and which memory from malloc no variable leads to."""
+        # Values that the program is still working with, such as the result of a function, are not lost
+        values = [*found, *(value for stack in self.terp.scopedStacks for value in stack)]
+        values += [variable.val for frame in self.frames if not frame.is_visible for variable in frame.variables]
+        used = set()
+        while values:
+            value = values.pop()
+            block = value.block if isinstance(value, Pointer) else value
+            if isinstance(block, Block) and id(block) not in used:
+                used.add(id(block))
+                if block.alive:  # A program cannot follow the pointers in freed memory
+                    values += block
+        lost = [block for block in self.terp.heap.values() if id(block) not in used]
+        blocks = self.snapshot_blocks(found)
+        blocks.update(self.snapshot_blocks(list(lost)))
+        gone = [block for block, number in self.blocks.values() if number in blocks and not block.alive]
+        memory = {'blocks': blocks}
+        for key, found_blocks in (('gone', gone), ('lost', lost)):
+            if found_blocks:
+                memory[key] = [self.block_number(block) for block in found_blocks]
+        return memory
+
+    def record(self, event, **details):
+        if self.is_ending and event == 'return' and self.terp.heap:
+            details['leaks'] = sorted({self.shorten(block.heap.place) for block in self.terp.heap.values()})
+        super().record(event, **details)
+
+    def explain(self, error):
+        """Describe an error without its position, which the step has."""
+        return re.sub(r' \((?:.*, )?line \d+\)$', '', self.shorten(super().explain(error)))
+
+    def shorten(self, text):
+        """Leave out the name of the only file that the page shows, and the folders of the others."""
+        for file in {step['file'] for step in self.info.steps} - {''}:
+            if file == self.main_file:
+                text = text.replace(f'{file}, line', 'line')
+            else:
+                text = text.replace(file, os.path.basename(file))
+        return text
+
+    def describe_block(self, block):
+        """Return what does not change about a block."""
+        return {
+            'name': block.name,
+            'origin': block.origin,
+            'type': block.type[0],
+            'isVariable': block.is_variable,
+            'struct': block.type if block.members is not None else None,
+            'place': self.shorten(block.heap.place) if block.heap else None
+        }
+
+    def describe_structs(self):
+        """Return the members of each struct. isSelf marks pointers to the same struct, as in lists and trees."""
+        structs = {}
+        for struct_type, code in self.struct_codes:
+            struct = struct_type[1]
+            structs[code] = {
+                'name': type_name(struct_type),
+                'members': [{'name': name, 'type': type_name(member_type),
+                             'isSelf': isinstance(member_type, tuple) and member_type[0] == 'pointer'
+                             and self.is_same_type(member_type[1], struct_type)}
+                            for name, member_type in struct.members.items()]
+            }
+        return structs
+
     def frame_variables(self, frame):
         return [variable for variable in frame.variables if variable.name in frame.scope]
 
     def state(self, found):
-        return {'globals': {variable.name: self.encode(variable.val, found) for variable in self.globals}}
-
-    def check_index(self, items, index):
-        if not isinstance(items, list):
-            raise ValueError('An array is used before it has a value.')
-        if index is None:
-            raise ValueError('An index is used before it has a value.')
-        if not 0 <= index < len(items):
-            raise ValueError(f'Index {index} is outside the array, which has the cells 0 to {len(items) - 1}.')
+        encoded = self.encode_variables({variable.name: variable.val for variable in self.globals}, found)
+        state = {'globals': encoded['variables']}
+        if 'boxes' in encoded:
+            state['global_boxes'] = encoded['boxes']
+        return state
 
     def describe(self):
         steps = [{key: step[key] for key in ('line', 'kind', 'text', 'function')} for step in self.info.steps]
         variables = {
             function: {name: {'name': variable['name'], 'type': type_name(variable['type']),
-                              'isText': is_text(variable['type']), 'isParameter': variable['parameter']}
+                              'isParameter': variable['parameter']}
                        for name, variable in known.items()}
             for function, known in self.info.variables.items()
         }
-        returns = {name: self.functions[name].return_type != 'void'
+        returns = {name: '' if self.functions[name].return_type == 'void' else type_name(self.functions[name].return_type)
                    for name in variables if name in self.functions}
         return {'code_steps': steps, 'variables': variables, 'returns': returns,
-                'markers': find_markers(self.info), 'views': self.views}
+                'markers': find_markers(self.info), 'views': self.views, 'structs': self.describe_structs(),
+                'memory': [self.describe_block(block) for block, _ in self.blocks.values()]}
 
 
 class CounterC(CTracer):
@@ -371,7 +511,8 @@ class CounterC(CTracer):
         terp.stack.pop()
 
     def note(self, accesses, items, index):
-        self.counts['reads'] += accesses is self.reads
+        cell = self.find_cell(items, index)
+        self.counts['reads'] += accesses is self.reads and cell is not None and not cell[0].is_variable
 
     def record(self, event, **details):
         self.message = details.get('message')
@@ -451,19 +592,14 @@ def type_name(value_type):
     while isinstance(value_type, tuple) and value_type[0] == 'array':
         suffix += f"[{value_type[2] if value_type[2] is not None else ''}]"
         value_type = value_type[1]
+    if isinstance(value_type, tuple) and value_type[0] == 'struct':
+        return f"struct {value_type[1].name or ''}".strip() + suffix
     if isinstance(value_type, tuple):
         element = value_type[1]
         if isinstance(element, tuple) and element[0] == 'array':  # A pointer to the rows of a grid
             return type_name(element).replace('[', ' (*)[', 1) + suffix
-        return f"{type_name(element)} *{suffix}"
+        return f"{type_name(element)} *{suffix}".replace('* *', '**')
     return f'{value_type}{suffix}'
-
-
-def is_text(value_type):
-    """Tell whether a type is made of characters."""
-    while isinstance(value_type, tuple):
-        value_type = value_type[1]
-    return value_type == 'char'
 
 
 def find_markers(info):

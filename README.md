@@ -76,13 +76,25 @@ You can also use the keyboard: left and right arrows to step, space to play or p
 
 ## What to know before you start
 
-- **Not all of C works yet.** Numbers, arrays, loops, `if`, `switch`, functions and common ones like `printf` do.
-  Structs, `malloc`, `scanf`, and `*` and `&` for pointers do not. Here is
-  [the full list](https://sayak-brm.github.io/struixLang/docs/struixCC).
+- **Most of C works,** including pointers, structs, `malloc`, `printf` and `scanf`. Unions, `enum`, `goto`, `realloc` and
+  pointers to functions do not. Here is [the full list](https://sayak-brm.github.io/struixLang/docs/struixCC).
+- **Mistakes stop the program.** An index outside an array, a use of freed memory or of a variable without a value gives
+  an error at its line, where a real program might go on with wrong values.
 - **The page shows one file.** You can `#include` your own header, but code inside it runs without being shown.
 - **Long programs are cut off** after 2,000 steps. Add `--max-steps 5000` to see more.
 - **Your program really runs on your computer** when you make a page, so only use code you trust. Opening a finished
   page does not run it again.
+
+## Pointers and structs
+
+- **Pointers** to variables are arrows. A pointer that moves through an array is a marker under its cell.
+- **Memory from `malloc`** is drawn until it is freed. Freed memory that a pointer still refers to is crossed out, and
+  memory that nothing points to any more is marked as lost.
+- **Lists and trees** are drawn when a struct has pointers to its own type. One pointer makes a list, two make a tree. If
+  one of them is called `prev` or `previous`, it is a list with links in both directions.
+- **Tables of lists,** as in a hash table, have one row for each list. Other structs are tables with a column for each
+  member.
+- A question mark means that there is no value yet.
 
 ## Help the page draw your program
 
@@ -100,7 +112,7 @@ lines to your program, inside the function that has the variables. Other C compi
 | add this | to do this |
 |---|---|
 | `--learn` | Start the page in Learn mode |
-| `--input numbers.txt` | Give your program input from a file. Read each line with `INPUT()`, which needs `#include <struix.h>` |
+| `--input numbers.txt` | Give your program input from a file. Read it with `scanf` |
 | `-o page.html` | Choose the name of the page |
 
 To make just one lesson, run `python struixViz.py --lesson binary-search --open`.
