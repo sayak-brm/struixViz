@@ -601,6 +601,14 @@ function findLinked() {
           waiting.splice(waiting.indexOf(number), 1);
           hasMoved = true;
         }
+        if (hasMoved) continue;
+        // Two new structs can be connected to each other first, as in the second list of a hash table
+        const first = waiting.find(number => waiting.some(other => other !== number
+          && forward.some(link => next(number, link) === other || next(other, link) === number)));
+        if (first === undefined) continue;
+        order.push(first);
+        waiting.splice(waiting.indexOf(first), 1);
+        hasMoved = true;
       }
       if (isTree) continue;
       const table = numbers.find(number => about(number).type === 'p' && !about(number).isVariable && !about(number).struct

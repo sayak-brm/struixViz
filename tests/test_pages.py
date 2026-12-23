@@ -351,11 +351,11 @@ return 0; }''')
         tab = self.make(self.LIST + 'struct Node *table[3];\nint main() { for (int i = 1; i < 6; i++)\ntable[i % 3] = push(table[i % 3], i);\nreturn 0; }')
         self.check_steps(tab)
         tab.evaluate("go(trace.steps.length - 1)")
-        boxes = tab.locator('.diagram g:has(rect)').evaluate_all('all => all.map(g => [g.textContent, +g.firstChild.getAttribute("y")])')
+        boxes = tab.locator('.diagram g:has(rect)').evaluate_all('all => all.map(g => [+g.firstChild.getAttribute("y"), +g.firstChild.getAttribute("x"), g.textContent])')
         rows = {}
-        for label, y in boxes:
-            rows.setdefault(y, set()).add(label.replace('NULL', ''))
-        self.assertEqual(sorted(map(sorted, rows.values())), [['1', '4', '[1]'], ['2', '5', '[2]'], ['3', '[0]']])
+        for y, _, label in sorted(boxes):
+            rows.setdefault(y, []).append(label.replace('NULL', ''))
+        self.assertEqual(list(rows.values()), [['[0]', '3'], ['[1]', '4', '1'], ['[2]', '5', '2']])
 
     def test_struct_table(self):
         tab = self.make('struct Person { char name[6]; int age; };\nint main() { struct Person all[2] = {{"Ada", 36}, {"Alan", 41}};\n'
