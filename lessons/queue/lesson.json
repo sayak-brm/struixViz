@@ -1,0 +1,14 @@
+{
+  "order": 11,
+  "topic": "Stacks and queues",
+  "title": "Queue in an array",
+  "goal": "Store values so that the first one in is the first one out, and find the weak point of this simple version.",
+  "intro": [
+    "A queue is like people waiting in line. New values go in at rear, and values are taken out at front.",
+    "Both markers only move to the right. Look at the cells to the left of front: are they ever used again?"
+  ],
+  "change": {
+    "task": "The changed program puts in 7 as well. The queue holds only 2 values then, and the array has 4 cells. Will there be room? Decide first, then choose Changed at the top and check.",
+    "answer": "There is no room at the end: rear is 4, and there is no cell 4. Yet the cells 0 and 1 are free, because their values have been taken. The next lesson uses them again."
+  }
+}

@@ -21,7 +21,7 @@ CONTRAST = """() => {
   const parse = text => text.match(/[\\d.]+/g).map(Number);
   const light = color => { const [r, g, b] = parse(color).map(v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
     return .2126 * r + .7152 * g + .0722 * b; };
-  const back = e => { if (e.tagName === 'text' && e.parentElement.querySelector('rect')) return getComputedStyle(e.parentElement.querySelector('rect')).fill;
+  const back = e => { if (e.tagName === 'text' && e.parentElement.tagName === 'g') return getComputedStyle(e.parentElement.querySelector('rect')).fill;
     for (; e; e = e.parentElement) { const c = getComputedStyle(e).backgroundColor; if (parse(c)[3] !== 0) return c; } return 'rgb(255,255,255)'; };
   const low = [];
   for (const e of document.querySelectorAll('body *')) {
@@ -89,7 +89,13 @@ class PageTest(unittest.TestCase):
             'insertion-sort': (3, 30, 'a', ['1', '2', '3', '4', '5']),
             'fibonacci': (0, 20, None, ['3']),
             'merge-sort': (3, 120, 'a', ['1', '2', '3', '4', '5', '6']),
-            'quicksort': (3, 60, 'a', ['1', '2', '3', '4', '5', '6'])}
+            'quicksort': (3, 60, 'a', ['1', '2', '3', '4', '5', '6']),
+            'stack': (0, 9, 'items', ['5', '6', '8', '3']),
+            'queue': (0, 9, 'items', ['3', '8', '5', '6']),
+            'circular-queue': (0, 9, 'items', ['3', '8', '5', '6', '7']),
+            'heap': (0, 40, 'heap', ['1']),
+            'breadth-first-search': (0, 60, 'queue', ['0', '1', '2', '3', '4', '5']),
+            'depth-first-search': (0, 60, 'visited', ['0', '1', '3', '2', '4', '5'])}
         for name, (_, middle, array, output) in expected.items():
             with self.subTest(name):
                 tab = self.open(name)
@@ -98,7 +104,7 @@ class PageTest(unittest.TestCase):
                 tab.evaluate(f'go({middle})')
                 self.assertEqual(tab.locator('#code .next').count(), 1)
                 if array:
-                    self.assertGreater(tab.locator('.cell').count(), 4)
+                    self.assertGreaterEqual(tab.locator('.cell').count(), 4)
                 tab.evaluate('go(trace.steps.length - 1)')
                 self.assertEqual(tab.locator('#output pre').inner_text().split(), output)
                 self.assertIn('The program ends', tab.locator('#story').inner_text())
@@ -197,6 +203,37 @@ class PageTest(unittest.TestCase):
         self.assertIn('outside low to high', tab.locator('.array').first.inner_text())
         tab.evaluate("go(trace.steps.findIndex(step => step.event === 'return'))")
         self.assertIn('sort is done', tab.locator('#story').inner_text())
+
+    def test_global_markers_in_every_function(self):
+        tab = self.open('queue')
+        tab.evaluate("setMode(false); go(trace.steps.findIndex(step => step.event === 'return' && step.frames[1].function === 'take'))")
+        self.assertEqual(tab.locator('.marker').all_inner_texts(), ['front', 'rear'])
+
+    def test_heap_tree(self):
+        tab = self.open('heap')
+        tab.evaluate("setMode(false); go(trace.steps.findIndex(step => step.printed) - 1)")
+        self.assertEqual(tab.locator('.diagram text:not([class])').all_text_contents(), ['1', '3', '8', '5', '4'])
+        self.assertEqual(tab.locator('.diagram line').count(), 4)
+        tab.evaluate("go(trace.steps.findIndex((step, i) => i > 60 && step.writes && step.frames.length > 1))")
+        self.assertEqual(tab.locator('.diagram .set').count(), 1)
+
+    def test_graph(self):
+        tab = self.open('breadth-first-search')
+        tab.evaluate("setMode(false); go(trace.steps.length - 1)")
+        self.assertEqual(tab.locator('.diagram line').count(), 6)
+        self.assertEqual(tab.locator('.diagram text:not([class])').count(), 6)
+        self.assertEqual(tab.locator('.diagram .detail').all_text_contents(), ['✓'] * 6)
+        tab.evaluate("go(trace.steps.findIndex(step => (step.reads || []).some(([block, index]) => index === 1) && step.frames.length > 1))")
+        self.assertEqual(tab.locator('.diagram line.used').count(), 1)
+        self.assertIn('0 to 1', tab.locator('.diagram svg').get_attribute('aria-label'))
+
+    def test_one_way_edges(self):
+        source = self.folder / 'arrows.c'
+        page.write(source, 'int main() {\nint e[3][3] = {{0, 1, 0}, {0, 0, 1}, {0, 1, 0}};\n#pragma viz graph e\nreturn e[0][1];\n}')
+        page.write(self.folder / 'arrows.html', page.program_page(str(source)))
+        tab = self.open('arrows')
+        tab.evaluate('go(2)')
+        self.assertEqual((tab.locator('.diagram line').count(), tab.locator('.diagram polygon').count()), (2, 1))
 
     def test_growth(self):
         tab = self.open('linear-search')

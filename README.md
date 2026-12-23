@@ -65,6 +65,9 @@ These lessons are ready to use:
 - **Simple sorting:** bubble sort, selection sort, insertion sort
 - **Recursion:** factorial, Fibonacci
 - **Divide and conquer:** merge sort, quicksort
+- **Stacks and queues:** stack, queue, circular queue
+- **Heaps:** binary heap
+- **Graphs:** breadth-first search, depth-first search
 
 Each lesson ends with a small change to think about, and shows how the work grows when there is more data.
 
@@ -82,14 +85,14 @@ You can also use the keyboard: left and right arrows to step, space to play or p
 
 ## Help the page draw your program
 
-The page works out most things on its own, such as which variable points at which cell. If a function works on one part
-of an array, you can say so with a line inside that function:
+The page works out most things on its own, such as which variable points at which cell. For the rest, add one of these
+lines to your program, inside the function that has the variables. Other C compilers ignore them.
 
-```c
-#pragma viz range a low high
-```
-
-Cells of `a` outside `low` to `high` are then dashed. Other C compilers ignore this line.
+| line | what you see |
+|---|---|
+| `#pragma viz range a low high` | Cells of `a` outside `low` to `high` are dashed |
+| `#pragma viz tree heap size` | The first `size` cells of `heap` are also drawn as a tree |
+| `#pragma viz graph edges visited` | The table `edges` is also drawn as a graph, with a tick for each node in `visited` |
 
 ## More options
 

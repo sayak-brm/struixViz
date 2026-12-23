@@ -1,0 +1,14 @@
+{
+  "order": 15,
+  "topic": "Graphs",
+  "title": "Depth-first search",
+  "goal": "Visit a graph by going as far as possible before turning back, and compare the order with breadth-first search.",
+  "intro": [
+    "The function visit goes to the first neighbour that is new, and from there on to the next. If there is none, it returns to the node before.",
+    "There is no queue. The calls that are waiting remember the way back. Look at the list of calls."
+  ],
+  "change": {
+    "task": "The changed program does not check whether a node has been visited. What will happen? Decide first, then choose Changed at the top and check.",
+    "answer": "It goes from 0 to 1 and back to 0, again and again, until there are too many nested calls. A graph can have circles, so a search has to remember where it has been."
+  }
+}

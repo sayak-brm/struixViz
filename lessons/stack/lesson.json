@@ -1,0 +1,14 @@
+{
+  "order": 10,
+  "topic": "Stacks and queues",
+  "title": "Stack in an array",
+  "goal": "Store values so that the last one in is the first one out, and explain what top means.",
+  "intro": [
+    "A stack is like a pile of plates: you add and remove at the top. The marker top shows the next free cell.",
+    "Watch what pop does to the array. It moves top, but the old value stays in its cell until push writes over it."
+  ],
+  "change": {
+    "task": "The changed program pushes 7 and 9 as well. The array has 4 cells. What will happen? Decide first, then choose Changed at the top and check.",
+    "answer": "The push of 9 fails. The cells 0 to 3 are full, so top is 4, and there is no cell 4. The stack is full, and one value too many is called an overflow. C itself does not check this: a real program would write over some other data. So push should check top first."
+  }
+}
