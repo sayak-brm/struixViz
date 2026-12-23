@@ -12,6 +12,9 @@ const CALLS_IN_TREE = 64;
 const CELLS_IN_TREE = 31;
 const NODES_IN_GRAPH = 12;
 const NODES_IN_LINKED = 40;
+const CELLS_IN_ARRAY = 300;
+const LINES_IN_GRID = 40;  // Rows and columns
+const CHARACTERS_IN_TEXT = 200;
 const byId = id => document.getElementById(id);
 
 /** Puts the calls into the steps, which only have their numbers. */
@@ -97,8 +100,9 @@ function show(value, step, isText = false, depth = 0) {
 /** Returns the string that starts with the given characters, or null if it has no end or a character without a value. */
 function showText(characters) {
   const end = characters.indexOf(0);
-  const codes = characters.slice(0, end < 0 ? characters.length : end);
-  return end < 0 || codes.includes(null) ? null : JSON.stringify(String.fromCharCode(...codes));
+  const codes = characters.slice(0, Math.min(end < 0 ? characters.length : end, CHARACTERS_IN_TEXT));
+  if (end < 0 || codes.includes(null)) return null;
+  return JSON.stringify(String.fromCharCode(...codes)) + (end > codes.length ? '…' : '');
 }
 
 /** Returns the content of a cell as text. */
@@ -449,12 +453,23 @@ function pointersInto(step, block) {
   return found;
 }
 
-function drawCells(step, block, items, markers) {
+/** Says which cells are left out of a picture, and which of them the last line used. */
+function describeRest(step, block, count, shown) {
+  if (count <= shown) return [];
+  const used = [['read', step.reads], ['set', step.writes]].map(([word, accesses]) =>
+    [word, (accesses || []).filter(([number, index]) => number === block && index >= shown).map(([, index]) => index)])
+    .filter(([, indexes]) => indexes.length).map(([word, indexes]) => `Cell ${indexes[0]} was ${word}.`);
+  return [`${count - shown} more cells are not shown.`, ...used];
+}
+
+function drawCells(step, block, allItems, markers) {
+  const items = allItems.slice(0, CELLS_IN_ARRAY);
   const isText = about(block).type === 'c';
   const numbers = items.map(numberOf);
   const highest = Math.max(1, ...numbers);
+  const last = allItems.length - 1;
   const withBars = byId('bars').checked && !isText && canHaveBars(items);
-  const [low, high] = markers.range ? markers.range.map(marker => marker.index) : [0, items.length - 1];
+  const [low, high] = markers.range ? markers.range.map(marker => marker.index) : [0, last];
   const places = [...markers.dimensions[0] || [], ...pointersInto(step, block)];
   const cells = items.map((_, index) => {
     const written = accessOf(step.writes, block, index);
@@ -470,13 +485,15 @@ function drawCells(step, block, items, markers) {
       make('div', 'markers', ...places.filter(marker => marker.index === index).map(marker => make('span', 'marker', marker.label))));
     return cell;
   });
-  const notes = places.filter(marker => marker.index < 0 || marker.index >= items.length)
+  const notes = places.filter(marker => marker.index < 0 || marker.index > last)
     .map(marker => marker.isPointer ? `${marker.label} points just after the last cell.` : `${marker.label} = ${marker.index} is ${marker.index < 0 ? 'before the first' : 'after the last'} cell.`);
   if (markers.range) {
     const [from, to] = markers.range.map(marker => marker.label);
     if (low > high) notes.push(`${from} is above ${to}: no cells are left.`);
-    else if (low > 0 || high < items.length - 1) notes.push(`Dashed cells are outside ${from} to ${to}.`);
+    else if (low > 0 || high < last) notes.push(`Dashed cells are outside ${from} to ${to}.`);
   }
+  notes.push(...places.filter(marker => marker.index >= items.length && marker.index <= last).map(marker => `${marker.label} is at cell ${marker.index}.`),
+    ...describeRest(step, block, allItems.length, items.length));
   return [make('div', 'cells', ...cells), notes.length ? make('p', 'note', notes.join(' ')) : null];
 }
 
@@ -487,17 +504,20 @@ function canHaveBars(items) {
 function drawGrid(step, block, rows, markers) {
   const [rowMarkers = [], columnMarkers = []] = markers.dimensions;
   const at = (list, index) => list.filter(marker => marker.index === index).map(marker => make('span', 'marker', marker.label));
-  const width = Math.max(...rows.map(row => content(step, row.ref).length));
+  const full = Math.max(...rows.slice(0, LINES_IN_GRID).map(row => content(step, row.ref).length));
+  const width = Math.min(full, LINES_IN_GRID);
   const head = make('tr', '', make('th', ''));
   for (let column = 0; column < width; column++) head.append(make('th', '', ...at(columnMarkers, column), ` ${column}`));
-  const body = rows.map((row, index) => make('tr', '', make('th', '', ...at(rowMarkers, index), ` ${index}`),
-    ...content(step, row.ref).map((_, column) => {
+  const body = rows.slice(0, LINES_IN_GRID).map((row, index) => make('tr', '', make('th', '', ...at(rowMarkers, index), ` ${index}`),
+    ...content(step, row.ref).slice(0, width).map((_, column) => {
       const written = accessOf(step.writes, row.ref, column);
       const read = accessOf(step.reads, row.ref, column);
       return make('td', written ? 'write' : read ? 'read' : '', showCell(step, row.ref, column),
         written || read ? make('small', '', written ? 'set' : 'read') : null);
     })));
-  return [make('table', 'grid', head, ...body)];
+  const isCut = rows.length > LINES_IN_GRID || full > width;
+  return [make('table', 'grid', head, ...body),
+    isCut ? make('p', 'note', `Only the first ${body.length} of ${rows.length} rows and ${width} of ${full} columns are shown.`) : null];
 }
 
 /** Lists the arrays to draw with their names: the named ones first, then other memory. */
@@ -667,7 +687,7 @@ function drawLinked(step) {
       const row = isTree ? depths.get(number) : rowOf(number);
       const column = isTree || table === null ? order.indexOf(number) : order.filter(other => rowOf(other) === row).indexOf(number);
       const cells = content(step, number);
-      const state = links.map(link => cells[link] === null ? `${members[link].name}?` : isTree || cells[link] !== 0 ? '' : 'NULL').filter(Boolean).join(' ');
+      const state = links.map(link => cells[link] === null ? isTree ? '?' : `${members[link].name}?` : isTree || cells[link] !== 0 ? '' : 'NULL').filter(Boolean).join(' ');
       const has = accesses => (accesses || []).some(([block]) => block === number);
       const names = namesOfStruct(step, number);
       return [number, {x: left + 8 + width / 2 + column * (width + gap), y: 44 + row * 84, width, label: nodeLabel(step, number) || '·',
@@ -733,7 +753,8 @@ function drawTables(step) {
     const title = own.length ? own[0].label : about(number).name || 'memory';
     const place = about(number).place;
     const notes = [isGone(step, number) ? 'This memory is gone.' : '', isLost(step, number) ? 'Nothing points to this memory any more.' : ''].filter(Boolean);
-    const body = rows.map((row, index) => {
+    if (rows.length > LINES_IN_GRID) notes.push(`${rows.length - LINES_IN_GRID} more rows are not shown.`);
+    const body = rows.slice(0, LINES_IN_GRID).map((row, index) => {
       const pointers = isArray ? pointersInto(step, number).filter(pointer => pointer.index === index) : [];
       return make('tr', '', make('th', '', ...pointers.map(pointer => make('span', 'marker', pointer.label)), isArray ? ` ${index}` : ''),
         ...members.map((_, member) => {
@@ -745,7 +766,7 @@ function drawTables(step) {
     });
     return make('div', isGone(step, number) ? 'array gone' : 'array', make('h3', '', title, ' ', make('small', '', name + (place ? `, allocated in ${place}` : ''))),
       make('table', 'grid', make('tr', '', make('th', ''), ...members.map(member => make('th', '', member.name))), ...body),
-      notes.length ? make('p', 'note bad', notes.join(' ')) : '');
+      notes.length ? make('p', isGone(step, number) || isLost(step, number) ? 'note bad' : 'note', notes.join(' ')) : '');
   });
 }
 
@@ -1044,20 +1065,34 @@ function changedCell(step, nextStep) {
   return name && {kind: 'cell', answer: after[index], name};
 }
 
-/** Returns the C name of a cell, such as a[2], or null for text and memory without a name. */
-function cellName(step, block, index) {
-  const {type, isVariable, name, struct} = about(block);
+/** Returns the C name of a cell, such as a[2] or p->items[1], or null for text and memory without a name. */
+function cellName(step, number, index) {
+  const {type, isVariable, name} = about(number);
   if (isVariable) return name;
   if (type === 'c') return null;
-  for (const [number, [first]] of namedBlocks(step)) {
-    if (!first) continue;
-    if (number === block) return struct ? `${first.label}.${memberOf(block, index).name}` : `${first.label}[${index}]`;
-    const row = content(step, number).findIndex(item => isReference(item) && item.ref === block);
-    if (row < 0) continue;
-    if (!struct) return `${first.label}[${row}][${index}]`;
-    return content(step, number).length === 1 && about(number).origin === 'heap' ? `${first.label}->${memberOf(block, index).name}` : `${first.label}[${row}].${memberOf(block, index).name}`;
+  const path = blockPath(step, number, namedBlocks(step));
+  return path && path + placeIn(number, index, path);
+}
+
+/** Returns the C expression for a block, or null. An arrow at the end means that it is a struct behind a pointer. */
+function blockPath(step, number, named) {
+  const [first] = named.get(number) || [];
+  if (first) return first.label;
+  for (const other of Object.keys(step.blocks).map(Number)) {
+    const cells = content(step, other);
+    const index = cells.findIndex(cell => isReference(cell) && cell.ref === number);
+    if (index < 0) continue;
+    if (about(other).isVariable) return about(other).name;
+    const path = blockPath(step, other, named);
+    if (!path) return null;
+    return about(other).origin === 'heap' && !about(other).struct && cells.length === 1 ? `${path}->` : path + placeIn(other, index, path);
   }
   return null;
+}
+
+function placeIn(number, index, path) {
+  if (!about(number).struct) return `[${index}]`;
+  return (path.endsWith('->') ? '' : '.') + memberOf(number, index).name;
 }
 
 const mustAsk = () => learning && questions.has(current) && !(answers.get(current) || {}).done;

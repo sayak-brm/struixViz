@@ -1,0 +1,3 @@
+# The exact packages that build the website. Update them together with WHEELS in struixviz/site.py.
+pcpp==1.30 --hash=sha256:05fe08292b6da57f385001c891a87f40d6aa7f46787b03e8ba326d20a3297c6e
+pycparser==3.0 --hash=sha256:b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992

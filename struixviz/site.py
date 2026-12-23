@@ -141,7 +141,8 @@ def build(folder, with_editor=False):
     if live:
         version = hashlib.sha256(''.join(pages[name] for name in sorted(pages)).encode()).hexdigest()[:12]
         page.write(os.path.join(folder, 'sw.js'), page.fill(page.read(page.VIEWER, 'sw.js'), {
-            'version': version, 'runtime': runtime, 'pages': json.dumps(sorted(pages))}))
+            'version': version, 'runtime': runtime, 'pages': json.dumps(sorted(pages)),
+            'files': json.dumps(sorted(os.listdir(os.path.join(folder, runtime))))}))
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):

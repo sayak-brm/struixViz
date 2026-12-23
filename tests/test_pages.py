@@ -367,6 +367,17 @@ return 0; }''')
         self.assertEqual([label for label, x, y in sorted(boxes, key=lambda box: box[1])], ['2', '3', '5', '8'])
         self.assertEqual([label for label, x, y in sorted(boxes, key=lambda box: box[2])][0], '5')
 
+    def test_texts_fit_into_their_boxes(self):
+        for name in page.lesson_ids():
+            with self.subTest(name):
+                tab = self.open(name)
+                wide = tab.evaluate("""() => { setMode(false); const wide = new Set();
+                    trace.steps.forEach((_, i) => { go(i); for (const box of document.querySelectorAll('.diagram g'))
+                        for (const text of box.querySelectorAll('text'))
+                            if (text.getBBox().width > box.querySelector('rect').getBBox().width) wide.add(text.textContent); });
+                    return [...wide]; }""")
+                self.assertEqual(wide, [])
+
     def test_table_of_lists(self):
         tab = self.make(self.LIST + 'struct Node *table[3];\nint main() { for (int i = 1; i < 6; i++)\ntable[i % 3] = push(table[i % 3], i);\nreturn 0; }')
         self.check_steps(tab)
@@ -376,6 +387,29 @@ return 0; }''')
         for y, _, label in sorted(boxes):
             rows.setdefault(y, []).append(label.replace('NULL', ''))
         self.assertEqual(list(rows.values()), [['[0]', '3'], ['[1]', '4', '1'], ['[2]', '5', '2']])
+
+    def test_names_of_cells(self):
+        tab = self.make('#include <stdlib.h>\nstruct In { int v[2]; };\nstruct S { int n; int a[3]; struct In in; };\nint main() {\n'
+                        'struct S s = {0};\ns.a[1] = 7;\ns.n = 2;\ns.in.v[1] = 3;\nstruct S *p = malloc(sizeof *p);\np->a[2] = 4;\np->n = 5;\n'
+                        'struct S all[2] = {{0}, {0}};\nall[1].a[0] = 6;\nint m[2][2] = {{0}, {0}};\nm[1][0] = 8;\nfree(p);\nreturn 0; }')
+        names = tab.evaluate("[...questions.values()].map(question => `${question.name} = ${question.answer}`)")
+        self.assertEqual(names, ['s.a[1] = 7', 's.n = 2', 's.in.v[1] = 3', 'p->a[2] = 4', 'p->n = 5', 'all[1].a[0] = 6', 'm[1][0] = 8'])
+
+    def test_large_memory(self):
+        for body, note in (('char *p = calloc(200000, 1);\np[5] = 65; p[1000] = 1;\nfree(p);', '199700 more cells are not shown. Cell 1000 was set.'),
+                           ('int a[9000]; int i = 8000;\na[i] = 1;\nint b = a[i];', 'i is at cell 8000. 8700 more cells'),
+                           ('int g[90][60] = {{1}};\ng[80][3] = 2;', 'first 40 of 90 rows and 40 of 60 columns'),
+                           ('struct { int x; } s[90]; s[0].x = 1;', '50 more rows are not shown'),
+                           ('char t[9000]; for (int i = 0; i < 3; i++) t[i] = 65; t[3] = 0; char *u = t; u++;', '8700 more cells')):
+            with self.subTest(body):
+                tab = self.make(f'#include <stdlib.h>\nint main() {{ {body}\nreturn 0; }}')
+                text, time = tab.evaluate("""() => { const start = performance.now(); const seen = [];
+                    trace.steps.forEach((_, i) => { go(i); seen.push(document.querySelector('.picture').textContent); });
+                    return [seen.join(' '), (performance.now() - start) / trace.steps.length]; }""")
+                self.assertIn(note, text)
+                self.assertLess(tab.locator('*').count(), 6000)
+                self.assertLess(time, 300)
+                self.assertEqual(self.errors, [])
 
     def test_struct_table(self):
         tab = self.make('struct Person { char name[6]; int age; };\nint main() { struct Person all[2] = {{"Ada", 36}, {"Alan", 41}};\n'

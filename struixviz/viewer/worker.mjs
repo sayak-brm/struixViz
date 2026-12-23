@@ -13,7 +13,23 @@ async function prepare() {
   ]);
   python.unpackArchive(app, 'zip', {extractDir: '/app'});
   python.runPython("import sys; sys.path[:0] = ['/app', '/app/packages']; from struixviz import live");
-  return python.pyimport('struixviz.live');
+  const live = python.pyimport('struixviz.live');
+  lock(python);
+  return live;
+}
+
+/**
+ * Takes away what a program could use to reach the network or stored data. The words for this
+ * are already refused in live.py, so this is a second barrier.
+ */
+function lock(python) {
+  python.unregisterJsModule('js');
+  python.unregisterJsModule('pyodide_js');
+  python.runPython("import sys\nfor name in [n for n in sys.modules if n.split('.')[0] in ('js', 'pyodide_js')]: del sys.modules[name]");
+  for (const name of ['fetch', 'XMLHttpRequest', 'WebSocket', 'WebSocketStream', 'WebTransport', 'EventSource', 'Worker', 'SharedWorker',
+    'BroadcastChannel', 'caches', 'indexedDB', 'cookieStore', 'importScripts']) {
+    Object.defineProperty(globalThis, name, {value: undefined, writable: false, configurable: false});
+  }
 }
 
 const ready = prepare();

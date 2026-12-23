@@ -8,6 +8,7 @@ let isReady = false;     // Whether Python has started in the worker
 let runNumber = 0;       // Number of the last run. Answers to earlier ones are ignored.
 let isRunning = false;
 let runTimer = null;
+let isKept = false;      // Whether everything is stored for use without a connection
 
 const editor = byId('source');
 
@@ -56,6 +57,18 @@ function startRunner() {
   };
 }
 
+/** Stores Python in the browser, so that programs also run without a connection. */
+async function keepForLater() {
+  if (!('serviceWorker' in navigator) || isKept) return;
+  const registration = await navigator.serviceWorker.ready;
+  const {port1, port2} = new MessageChannel();
+  port1.onmessage = ({data}) => {
+    isKept = data;
+    byId('offlineNote').hidden = !data;
+  };
+  registration.active.postMessage('keep', [port2]);
+}
+
 /** Ends the worker, and with it the program that it runs. */
 function endRunner() {
   clearTimeout(runTimer);
@@ -69,6 +82,7 @@ function endRunner() {
 function receive({type, id, text, message}) {
   if (type === 'ready') {
     isReady = true;
+    keepForLater();
   } else if (type === 'failed') {
     const wasRunning = isRunning;
     endRunner();

@@ -10,6 +10,7 @@ import sys
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
@@ -146,17 +147,57 @@ class SiteTest(unittest.TestCase):
         tab.wait_for_function("!isRunning && trace.label === 'Yours'")
         self.assertEqual(self.errors, [])
 
-    def test_without_connection(self):
+    def test_first_visit_then_without_connection(self):
+        """One visit is enough, without loading the page again."""
         tab = self.open('editor.html')
-        tab.evaluate('navigator.serviceWorker.ready')
-        tab.reload()
-        self.run_code(tab, 'int main() { return 1; }')
+        tab.locator('#offlineNote').wait_for()
         tab.context.set_offline(True)
-        for name in ('', 'editor.html', 'swap.html'):
+        self.run_code(tab, 'int main() { return 1; }')
+        for name in ('', 'swap.html', 'editor.html'):
             tab.goto(self.address + name)
             self.assertIn('struixViz', tab.title())
         self.run_code(tab, 'int main() { return 2; }')
         self.assertEqual(tab.evaluate('trace.steps.at(-1).value'), 2)
+
+    def test_update_drops_old_files(self):
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            site.build(folder, with_editor=True)
+            server = site.make_server(folder)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            tab = self.open('editor.html')
+            tab.goto(f'http://127.0.0.1:{server.server_port}/editor.html')
+            tab.locator('#offlineNote').wait_for()
+            old = set(tab.evaluate('caches.keys()'))
+            tab.evaluate("caches.open('of-another-project')")
+            with mock.patch.object(site, 'NOTICES', 'changed'):
+                site.build(folder, with_editor=True)
+            tab.reload()
+            tab.wait_for_function("""async old => { const names = (await caches.keys()).filter(name => name !== 'of-another-project');
+                return names.length === 2 && !names.some(name => old.includes(name)); }""", arg=list(old))
+            self.assertIn('of-another-project', tab.evaluate('caches.keys()'))
+
+    def test_worker_has_no_network(self):
+        """What is left of the browser in the worker, if a program could run code of its own."""
+        tab = self.open('editor.html')
+        source = page.read(page.VIEWER, 'worker.mjs')
+        source += """
+ready.then(() => {
+  const python = globalThis.testPython;
+  const tries = ['import js', 'import pyodide_js', 'from pyodide.http import open_url; open_url("/")'].map(code => {
+    try { python.runPython(code); return code; } catch { return null; }
+  });
+  postMessage({type: 'probe', left: [...tries, ...['fetch', 'caches', 'indexedDB', 'XMLHttpRequest', 'WebSocket'].filter(name => globalThis[name])].filter(Boolean)});
+});"""
+        source = source.replace('  lock(python);', '  lock(python);\n  globalThis.testPython = python;')
+        folder, = [name for name in os.listdir(self.folder) if name.startswith('runtime')]
+        page.write(os.path.join(self.folder, folder, 'probe.mjs'), source)
+        left = tab.evaluate("""() => new Promise(resolve => {
+            const worker = new Worker(`${DATA.live.runtime}probe.mjs`, {type: 'module'});
+            worker.onmessage = ({data}) => data.type === 'probe' && resolve(data.left);
+        })""")
+        self.assertEqual(left, [])
 
     def test_layout(self):
         for options in ({'viewport': {'width': 375, 'height': 740}}, {'color_scheme': 'dark'}, {'color_scheme': 'light'}):
