@@ -1,0 +1,15 @@
+{
+  "order": 19,
+  "topic": "Linked lists",
+  "title": "Linked list",
+  "goal": "Build a list from single pieces, and explain why it can grow without copying.",
+  "intro": [
+    "Each node has a value and a pointer to the next node. The last one has NULL, which means: nothing follows.",
+    "The function push makes a new node, and lets it point to the old start of the list. So the last value that went in comes out first, as in a stack.",
+    "The loop at the end takes one node after the other from the list, prints it and frees it."
+  ],
+  "change": {
+    "task": "In the changed program, two lines at the end of the loop have changed places: it frees the node first, and then goes to the next one. What will happen? Decide first, then choose Changed at the top and check.",
+    "answer": "It prints 5 and stops with an error. The pointer to the next node is inside the node that has just been freed. So the program has to read list->next before it frees the node."
+  }
+}

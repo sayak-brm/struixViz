@@ -261,7 +261,11 @@ class LessonTest(unittest.TestCase):
                     'merge-sort': ('1 2 3 4 5 6', '1 2 3 4 5 6'), 'quicksort': ('1 2 3 4 5 6', '1 2 3 4 5 6'),
                     'stack': ('5 6 8 3', '5'), 'queue': ('3 8 5 6', '3 8'), 'circular-queue': ('3 8 5 6 7', 'full 3 8 5 6'),
                     'heap': ('1', '1 3 4 5 8'), 'breadth-first-search': ('0 1 2 3 4 5', '0 1 2 3'),
-                    'depth-first-search': ('0 1 3 2 4 5', None)}
+                    'depth-first-search': ('0 1 3 2 4 5', None), 'swap': ('8 3', '3 8'), 'array-walk': ('4', ''),
+                    'dynamic-array': ('50', ''), 'linked-list': ('5 8 3', '5'), 'linked-queue': ('3 8 5', '3 8 5'),
+                    'list-reversal': ('4 3 2 1', '1'), 'tree-insert': ('', ''),
+                    'tree-traversal': ('10 20 30 40 50', '40 20 10 30 50'), 'hash-table': ('1 0', '1 0'),
+                    'adjacency-lists': ('0 2 1 3 4', '0 1 3 4')}
         self.assertEqual(set(page.lesson_ids()), set(expected))
         for name, outputs in expected.items():
             for file, output in zip(('program.c', 'changed.c'), outputs):
@@ -275,19 +279,33 @@ class LessonTest(unittest.TestCase):
     def test_counts_in_answers(self):
         """The numbers that the lesson texts mention."""
         def count(name, file, what):
-            steps = lesson(name, file)['steps']
+            result = lesson(name, file)
+            steps = result['steps']
             return sum(step['event'] == 'call' for step in steps) - 1 if what == 'calls' \
-                else sum(len(step.get(what, [])) for step in steps)
+                else sum(not result['memory'][block]['isVariable'] for step in steps for block, _ in step.get(what, []))
         for name, what, original, changed in (
                 ('selection-sort', 'reads', 33, 33), ('insertion-sort', 'reads', 23, 13), ('fibonacci', 'calls', 9, 15),
-                ('merge-sort', 'reads', 58, 72), ('quicksort', 'reads', 30, 61)):
+                ('merge-sort', 'reads', 58, 72), ('quicksort', 'reads', 30, 61),
+                ('hash-table', 'reads', 14, 26)):
             with self.subTest(name):
                 self.assertEqual((count(name, 'program.c', what), count(name, 'changed.c', what)), (original, changed))
 
     def test_errors_in_answers(self):
         for name, message in (('stack', "Index 4 is outside 'items'"), ('queue', "Index 4 is outside 'items'"),
-                              ('depth-first-search', 'Too many nested calls')):
+                              ('depth-first-search', 'Too many nested calls'), ('array-walk', "Index 4 is outside 'word'"),
+                              ('dynamic-array', 'has already been freed'), ('linked-list', 'has already been freed'),
+                              ('linked-queue', 'has already been freed')):
             self.assertIn(message, lesson(name, 'changed.c')['steps'][-1]['message'])
+
+    def test_programs_free_their_memory(self):
+        """Only the lessons that say so leave memory behind."""
+        for name in page.lesson_ids():
+            leaks = lesson(name)['steps'][-1].get('leaks')
+            says_so = any('does not free' in text for text in page.load_lesson(name)['intro'])
+            self.assertEqual(bool(leaks), says_so, name)
+
+    def test_lost_nodes(self):
+        self.assertEqual(len(lesson('list-reversal', 'changed.c')['steps'][-1]['lost']), 3)
 
     def test_growth(self):
         self.assertEqual(page.measure_growth('linear-search', {'measure': 'reads', 'sizes': [4, 32]}), [[4, 4], [32, 32]])

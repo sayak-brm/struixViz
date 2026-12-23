@@ -1,0 +1,14 @@
+{
+  "order": 17,
+  "topic": "Pointers",
+  "title": "Walk through text",
+  "goal": "Move a pointer through an array, and explain why text needs a zero at the end.",
+  "intro": [
+    "Text in C is an array of characters with a 0 after the last one. It is shown as \\0.",
+    "The pointer end starts at the first character and moves on until it finds the 0. The difference of two pointers is the number of cells between them."
+  ],
+  "change": {
+    "task": "In the changed program, the array has only the four letters, without a 0. What will happen? Decide first, then choose Changed at the top and check.",
+    "answer": "The pointer walks past the last cell, and the program stops with an error, because there is no cell 4. In a real C program, the walk would go on through other data until it meets a 0 by chance. Many security problems start like this."
+  }
+}

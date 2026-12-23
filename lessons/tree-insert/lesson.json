@@ -1,0 +1,26 @@
+{
+  "order": 22,
+  "topic": "Trees",
+  "title": "Binary search tree",
+  "goal": "Insert numbers into a tree, and say which order of numbers gives a good tree.",
+  "intro": [
+    "Smaller numbers go to the left, others to the right. To find the place for a number, the function goes down one level with each call.",
+    "At an empty place, it makes a new node and returns it. The call above then connects it. A thick border shows the nodes whose calls are waiting.",
+    "To keep the program short, it does not free the tree at the end."
+  ],
+  "change": {
+    "task": "The changed program inserts the numbers in order, from 10 to 60. What will the tree look like? Decide first, then choose Changed at the top and check.",
+    "answer": "Each number is larger than all before, so it always goes to the right. The tree becomes a long chain with 6 levels in place of 3. Searching it is as slow as searching a list. Real programs use trees that balance themselves."
+  },
+  "growth": {
+    "measure": "reads",
+    "label": "Numbers",
+    "sizes": [
+      4,
+      8,
+      16,
+      32
+    ],
+    "text": "This counts inserting all numbers in mixed order. With twice as many numbers, the work becomes about three times as large, because the tree also gets deeper."
+  }
+}

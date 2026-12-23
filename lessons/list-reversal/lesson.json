@@ -1,0 +1,15 @@
+{
+  "order": 21,
+  "topic": "Linked lists",
+  "title": "Reverse a list",
+  "goal": "Turn all arrows of a list around, and say why three pointers are needed.",
+  "intro": [
+    "The nodes stay where they are. Only the pointer in each node changes, so that it points to the node before.",
+    "In the loop, done is the part that is finished, list is the node to work on, and rest is the part that comes after it.",
+    "To keep the program short, it does not free the list at the end."
+  ],
+  "change": {
+    "task": "The changed program does not remember the rest of the list. It uses list->next after changing it. What will it print? Decide first, then choose Changed at the top and check.",
+    "answer": "It prints only 1. After the first change, list->next is NULL, so the loop ends. The other three nodes are lost: no variable leads to them any more. This is called a memory leak."
+  }
+}

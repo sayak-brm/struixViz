@@ -1,0 +1,15 @@
+{
+  "order": 23,
+  "topic": "Trees",
+  "title": "Visit a tree in order",
+  "goal": "Print a search tree from the smallest to the largest number, and explain why this works.",
+  "intro": [
+    "The first part of the program builds the tree. Then print visits the left side, prints the number of the node itself, and visits the right side.",
+    "Everything on the left is smaller, everything on the right is not. So each number is printed after all smaller ones.",
+    "To keep the program short, it does not free the tree at the end."
+  ],
+  "change": {
+    "task": "The changed program prints the number of a node before it visits the left side. In what order will the numbers come? Decide first, then choose Changed at the top and check.",
+    "answer": "It prints 40 20 10 30 50: each node comes before the nodes below it. This order is useful for copying a tree, because inserting the numbers in this order builds the same tree again."
+  }
+}
