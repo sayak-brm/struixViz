@@ -62,10 +62,11 @@ This opens the lessons with an **Edit** button on each page, and a page for your
 input if the program reads any, and press **Run**. Mistakes are listed with their lines.
 
 - Programs run in your browser, in a part of it that has no access to your files. Nothing is sent anywhere.
-- The first run takes a few seconds, because it loads Python (about 6 MB compressed). Later runs are fast. The pages also
-  work without a connection after that.
+- The first run takes a few seconds, because it loads Python (about 6 MB compressed). Later runs are fast. The editor
+  tells you when everything is stored, so that the site also works without a connection.
 - **Stop** ends a program at any time. The page also stops a program after 10 seconds, 2,000 steps or 100,000 characters
-  of output. An array can have 40,000 bytes, and `malloc` gives 1,000,000 bytes in all.
+  of output. A variable can have 40,000 bytes, and `malloc` gives 1,000,000 bytes
+  in all. Of a large array, the page shows the first 300 cells.
 - Your text is kept in the browser, so it is still there after a reload.
 
 The first command downloads 14 MB once. The site is only visible on your own computer, until you press Ctrl+C.
