@@ -1,0 +1,17 @@
+<section id="editor" class="editor" aria-label="Editor" hidden>
+      <div class="typing">
+        <ol id="gutter" aria-hidden="true"></ol>
+        <textarea id="source" wrap="off" spellcheck="false" autocapitalize="off" autocomplete="off" autocorrect="off"
+          aria-label="Your C program" aria-describedby="editorHelp"></textarea>
+      </div>
+      <label for="stdin">Input that the program reads, for example with <code>scanf</code></label>
+      <textarea id="stdin" rows="3" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="buttons">
+        <button type="button" id="run" class="main">Run</button>
+        <button type="button" id="stopRun" disabled>Stop</button>
+        <button type="button" id="closeEditor">Back to the steps</button>
+        <button type="button" id="original">Undo all changes</button>
+      </div>
+      <p id="editorHelp" class="note">Ctrl+Enter runs the program. Tab adds spaces; to leave the editor with Tab, press Esc first.</p>
+      <div id="result" class="result" role="status"></div>
+    </section>

@@ -4,8 +4,8 @@
 // The keys of many objects are C names. Without a prototype, a name such as constructor is only found if it is there.
 const merge = (...parts) => Object.assign(Object.create(null), ...parts);
 const NOTHING = Object.freeze(merge());
-const DATA = JSON.parse(document.getElementById('data').textContent,
-  (key, value) => value && typeof value === 'object' && !Array.isArray(value) ? merge(value) : value);
+const parseData = text => JSON.parse(text, (key, value) => value && typeof value === 'object' && !Array.isArray(value) ? merge(value) : value);
+const DATA = parseData(document.getElementById('data').textContent);
 const QUESTIONS_PER_CONDITION = 4;
 const QUESTIONS_PER_CELL_LINE = 2;
 const CALLS_IN_TREE = 64;
@@ -13,9 +13,13 @@ const CELLS_IN_TREE = 31;
 const NODES_IN_GRAPH = 12;
 const NODES_IN_LINKED = 40;
 const byId = id => document.getElementById(id);
-for (const program of DATA.programs) {
+
+/** Puts the calls into the steps, which only have their numbers. */
+function prepare(program) {
   for (const step of program.steps) step.frames = step.frames.map(index => program.calls[index]);
+  return program;
 }
+DATA.programs.forEach(prepare);
 
 let trace;            // The trace on the page
 let current = 0;      // Number of the current step
@@ -331,7 +335,7 @@ function drawStory(step, previous) {
     if (ran && previous.event === 'line') parts.push('Ran ', code(ran.text), '. ');
     parts.push(place.kind === 'condition' ? `Next, line ${place.line} checks ` : `Next, line ${place.line}: `, code(place.text));
   }
-  if (step.limit) parts.push(` Recording stopped here, after ${step.limit} steps.`);
+  if (step.limit) parts.push(` Recording stopped here, after ${step.limit}.`);
   story.replaceChildren(...parts);
 }
 
@@ -1230,8 +1234,7 @@ function drawGrowth(growth) {
     make('p', '', growth.text));
 }
 
-function start() {
-  byId('title').textContent = DATA.lesson ? DATA.lesson.title : DATA.programs[0].name;
+function drawProgramButtons() {
   byId('programs').hidden = DATA.programs.length < 2;
   byId('programs').replaceChildren(...DATA.programs.map((program, index) => {
     const button = make('button', '', program.label);
@@ -1239,6 +1242,11 @@ function start() {
     button.addEventListener('click', () => openProgram(index));
     return button;
   }));
+}
+
+function start() {
+  byId('title').textContent = DATA.title;
+  drawProgramButtons();
   byId('explore').addEventListener('click', () => setMode(false));
   byId('learn').addEventListener('click', () => setMode(true));
   byId('first').addEventListener('click', () => { stop(); go(0); });

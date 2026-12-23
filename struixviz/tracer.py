@@ -15,10 +15,12 @@ engine.load()
 from struixCC import CompilationError, StruixCC  # noqa: E402
 from struixLang.struixMemory import UNSET, Block, Pointer  # noqa: E402
 from struixLang.struixPrimitives import AddWords  # noqa: E402
-from struixLang.struixTerp import ControlSignal, Observer, Terp  # noqa: E402
+from struixLang.struixTerp import ControlSignal, Observer, ProgramError, Terp  # noqa: E402
 
 VERSION = 1
 MAX_STEPS = 2000
+MAX_OUTPUT = 100_000       # Characters
+MAX_RECORDED = 2_000_000   # Cells in all recorded contents of arrays and structs
 PROGRAM = 'program'      # Source name of the traced program, as opposed to libraries
 NO_RESULT = object()
 EXACT_INTEGERS = 2 ** 53  # JavaScript cannot represent all integers beyond this
@@ -29,7 +31,22 @@ class TraceError(Exception):
 
 
 class StepLimit(ControlSignal):
-    """Unwinds the program when enough steps are recorded."""
+    """Unwinds the program when enough is recorded."""
+
+
+class Output(io.StringIO):
+    """Collects the printed text, up to a limit."""
+
+    def __init__(self, stop):
+        super().__init__()
+        self.stop = stop
+
+    def write(self, text):
+        room = MAX_OUTPUT - self.tell()
+        super().write(text[:max(room, 0)])
+        if len(text) > room:
+            self.stop(f'{MAX_OUTPUT} characters of output')
+        return len(text)
 
 
 class Frame:
@@ -62,7 +79,8 @@ class Tracer(Observer):
         self.is_done = False
         self.has_failed = False
         self.reads, self.writes = [], []
-        self.printed = io.StringIO()
+        self.printed = Output(self.stop)
+        self.recorded = 0       # Number of cells in the contents
         self.printed_length = 0
         self.blocks = {}        # Python id -> (list, block number). Keeps the lists alive.
         self.contents = []      # Every distinct content of a block
@@ -166,13 +184,20 @@ class Tracer(Observer):
         if isinstance(value, bool):
             return {'text': str(value).lower() if self.language == 'c' else str(value)}
         if isinstance(value, int):
-            return value if abs(value) < EXACT_INTEGERS else {'text': str(value)}
+            return value if abs(value) < EXACT_INTEGERS else {'text': self.text_of_integer(value)}
         if isinstance(value, float):
             return {'text': repr(value), 'number': value} if math.isfinite(value) else {'text': repr(value)}
         if isinstance(value, list):
             found.append(value)
             return {'ref': self.block_number(value)}
         return {'text': self.text_of(value)}
+
+    @staticmethod
+    def text_of_integer(value):
+        """Return a large integer as text. Python refuses to write out very large ones."""
+        if value.bit_length() <= 200:
+            return str(value)
+        return f"{'-' if value < 0 else ''}(about {int(value.bit_length() * math.log10(2)) + 1} digits)"
 
     def text_of(self, value):
         """Return the text for a value that is not a number or a list."""
@@ -191,6 +216,7 @@ class Tracer(Observer):
             if index is None or self.contents[index] != content:
                 index = self.last_content[number] = len(self.contents)
                 self.contents.append(content)
+                self.recorded += len(content)
             blocks[number] = index
         return blocks
 
@@ -208,9 +234,9 @@ class Tracer(Observer):
         if self.is_done:
             return
         if len(self.steps) >= self.max_steps:
-            self.is_done = True
-            self.steps[-1]['limit'] = self.max_steps
-            raise StepLimit()
+            self.stop(f'{self.max_steps} steps')
+        if self.recorded > MAX_RECORDED:
+            self.stop(f'{len(self.steps)} steps, as the arrays are large')
         found = []
         text = self.printed.getvalue()
         step = {'event': event, 'frames': self.snapshot_frames(found), **self.state(found), **details}
@@ -223,6 +249,14 @@ class Tracer(Observer):
                 step[key] = value
         self.reads, self.writes, self.printed_length = [], [], len(text)
         self.steps.append(step)
+
+    def stop(self, reason):
+        """End the recording and the program. The last step says why."""
+        if not self.is_done:
+            self.is_done = True
+            if self.steps:
+                self.steps[-1]['limit'] = reason
+        raise StepLimit()
 
     def state(self, found):
         """Return the parts of a step that only one language has."""
@@ -273,23 +307,77 @@ class Tracer(Observer):
             return 'Division by zero.'
         if isinstance(error, TypeError) and 'NoneType' in str(error):
             return 'A variable is used before it has a value.'
+        if isinstance(error, MemoryError):
+            return 'The program needs too much memory.'
         if isinstance(error, EOFError):
             return 'The program asks for more input than was given.'
         return str(error) or type(error).__name__
+
+
+VIEWS = {  # The form of each kind of view, and its possible numbers of names
+    'range': ('range <array> <low> <high>', (3,)),
+    'tree': ('tree <array> <size>', (2,)),
+    'graph': ('graph <matrix>, optionally followed by <visited>', (1, 2))
+}
+
+
+class ViewCompiler(StruixCC):
+    """
+    Also reads the lines '#pragma viz <kind> <names>', which say how to draw an array.
+
+    'range a low high' shows which cells of the array a function works on.
+    'tree a size' draws the first cells of an array as a binary tree, as in a heap.
+    'graph edges visited' draws a square matrix as a graph, with the visited nodes marked.
+
+    The names mean the variables that C code at the same place would use. The compiler
+    never sees lines that the preprocessor leaves out.
+
+    Attributes:
+        views (list): For each view, a dict with the file, the kind and the arguments. A
+            variable is given as [function, name in the generated code].
+    """
+
+    def reset(self):
+        super().reset()
+        self.views = []
+
+    def visit_Pragma(self, node):
+        """Read a view. Other pragmas have no effect."""
+        word, *names = re.sub(r'//.*|/\*.*?\*/', '', node.string).split() or ['']
+        if word != 'viz':
+            super().visit_Pragma(node)
+            return
+        kind, *names = names or ['']
+        forms, counts = VIEWS.get(kind, (' or '.join(VIEWS), ()))
+        if len(names) not in counts:
+            self.error(f"Expected '#pragma viz {forms}'", node)
+            return
+        self.views.append({'file': node.coord.file, 'kind': kind,
+                           'arguments': [self.find_viewed(name, node) for name in names]})
+
+    def find_viewed(self, name, node):
+        """Return the function and the generated name of a C variable."""
+        variable = self.lookup_variable(name)
+        if variable is None:
+            self.error(f"'#pragma viz' needs a variable '{name}' that is declared before it", node)
+            return None
+        return ['' if self.scopes[0].get(name) is variable else self.traced_function(), variable.name]
 
 
 class CTracer(Tracer):
     """Records the lines of a struixC program."""
 
     language = 'c'
+    compiler_class = ViewCompiler
+    compiler_options = {}
 
     def __init__(self, code, max_steps=MAX_STEPS, path=None):
         super().__init__(code, max_steps)
-        compiler = ViewCompiler()
+        compiler = self.compiler_class()
         errors = io.StringIO()
         try:
             with contextlib.redirect_stderr(errors):
-                self.compiled = compiler.compile(code, filename=path, trace=True)
+                self.compiled = compiler.compile(code, filename=path, trace=True, **self.compiler_options)
         except CompilationError as e:
             raise TraceError(str(e)) from None
         main = compiler.linked_functions.get('main')
@@ -639,56 +727,6 @@ def find_markers(info):
                         dimensions.append([])
                     dimensions[dimension] += [name for name in names if name in known and name not in dimensions[dimension]]
     return markers
-
-
-VIEWS = {  # The form of each kind of view, and its possible numbers of names
-    'range': ('range <array> <low> <high>', (3,)),
-    'tree': ('tree <array> <size>', (2,)),
-    'graph': ('graph <matrix>, optionally followed by <visited>', (1, 2))
-}
-
-
-class ViewCompiler(StruixCC):
-    """
-    Also reads the lines '#pragma viz <kind> <names>', which say how to draw an array.
-
-    'range a low high' shows which cells of the array a function works on.
-    'tree a size' draws the first cells of an array as a binary tree, as in a heap.
-    'graph edges visited' draws a square matrix as a graph, with the visited nodes marked.
-
-    The names mean the variables that C code at the same place would use. The compiler
-    never sees lines that the preprocessor leaves out.
-
-    Attributes:
-        views (list): For each view, a dict with the file, the kind and the arguments. A
-            variable is given as [function, name in the generated code].
-    """
-
-    def reset(self):
-        super().reset()
-        self.views = []
-
-    def visit_Pragma(self, node):
-        """Read a view. Other pragmas have no effect."""
-        word, *names = re.sub(r'//.*|/\*.*?\*/', '', node.string).split() or ['']
-        if word != 'viz':
-            super().visit_Pragma(node)
-            return
-        kind, *names = names or ['']
-        forms, counts = VIEWS.get(kind, (' or '.join(VIEWS), ()))
-        if len(names) not in counts:
-            self.error(f"Expected '#pragma viz {forms}'", node)
-            return
-        self.views.append({'file': node.coord.file, 'kind': kind,
-                           'arguments': [self.find_viewed(name, node) for name in names]})
-
-    def find_viewed(self, name, node):
-        """Return the function and the generated name of a C variable."""
-        variable = self.lookup_variable(name)
-        if variable is None:
-            self.error(f"'#pragma viz' needs a variable '{name}' that is declared before it", node)
-            return None
-        return ['' if self.scopes[0].get(name) is variable else self.traced_function(), variable.name]
 
 
 def language_of(filename):

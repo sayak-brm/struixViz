@@ -8,7 +8,7 @@ import unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from struixviz import page
+from struixviz import live, page
 from struixviz.tracer import TraceError, trace_program
 
 
@@ -103,7 +103,7 @@ class CTraceTest(unittest.TestCase):
     def test_step_limit(self):
         steps = trace('int main() { while (1) ; }', max_steps=10)['steps']
         self.assertEqual(len(steps), 10)
-        self.assertEqual(steps[-1]['limit'], 10)
+        self.assertEqual(steps[-1]['limit'], '10 steps')
         self.assertNotIn('limit', trace('int main() { return 0; }', max_steps=3)['steps'][-1])
 
     def test_input_and_output(self):
@@ -222,6 +222,43 @@ class MemoryTest(unittest.TestCase):
         self.assertEqual([call['variables']['x'] for call in calls], [1, 9])
         for call in calls:
             self.assertEqual(call['variables']['p'], {'to': [call['boxes']['x'], 0]})
+
+
+class LiveTest(unittest.TestCase):
+    """Programs that are typed into the page. Here they run outside of the browser."""
+
+    def run_live(self, code, stdin=''):
+        result = json.loads(live.run(code, stdin))
+        return result.get('errors') or result['trace']['steps'][-1]
+
+    def test_run(self):
+        step = self.run_live('#include <stdio.h>\r\nint main() { int a; scanf("%d", &a); return a * 2; }', '21')
+        self.assertEqual((step['event'], step['value']), ('return', 42))
+
+    def test_mistakes(self):
+        for code, line, text in (('int main() {\nint x = 1\nreturn x; }', 3, "wrong before 'return'"), ('int main() {', None, 'too early'),
+                                 ('#include <foo.h>\nint main() { return 0; }', 1, "'foo.h' is not available. You can use limits.h"),
+                                 ('int main() {\nint a[100000]; return 0; }', 2, "'a' is too large"), ('#include "../live.py"\nint main() { return 0; }', 1, 'is not available'), ('', None, "no function 'main'"),
+                                 ('#if 1\nint main() { return 0; }', 1, 'Unterminated'), ('int x = ;', None, 'cannot be understood')):
+            with self.subTest(code):
+                error, = self.run_live(code)
+                self.assertEqual(error['line'], line)
+                self.assertIn(text, error['message'])
+        self.assertEqual([error['line'] for error in self.run_live('int main() {\na = 1;\nb = 2; }')], [2, 3])
+
+    def test_limits(self):
+        head = '#include <stdio.h>\n#include <stdlib.h>\n#include <struix.h>\nint main() { '
+        for body, key, text in (('while (1) ;', 'limit', '2000 steps'), ('for (;;) printf("%1000d", 1);', 'limit', '100000 characters'),
+                                ('int a[9000]; for (int i = 0; ; i = (i + 1) % 9000) a[i] = i;', 'limit', 'the arrays are large'),
+                                ('malloc(2000000);', 'message', 'malloc: This page has room'),
+                                ('while (1) calloc(1000, 100);', 'message', 'calloc: This page has room'),
+                                ('REQUESTUNSAFE();', 'message', 'not available'), ('PYEXEC("1");', 'message', 'not available')):
+            with self.subTest(body):
+                self.assertIn(text, self.run_live(head + body + ' return 0; }', 'Y\n')[key])
+
+    def test_huge_number(self):
+        step = self.run_live('int main() { int x = 10; for (int i = 0; i < 14; i++) x = x * x; return 0; }')
+        self.assertEqual(step['event'], 'return')
 
 
 class SxTraceTest(unittest.TestCase):
