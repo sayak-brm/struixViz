@@ -16,6 +16,8 @@ const CHARACTERS_IN_TEXT = 200;
 const LINES_IN_IMAGE = 36;
 const OUTPUT_IN_IMAGE = {lines: 20, characters: 1200};
 const CALLS_IN_IMAGE = 8;
+const OLD_VALUE = 12;  // Characters of a value that is shown crossed out after it changed
+const HOLD = {wait: 450, step: 140};  // Milliseconds until a button that is held down repeats, and between its steps
 const byId = id => document.getElementById(id);
 
 /** Puts the calls into the steps, which only have their numbers. */
@@ -235,9 +237,28 @@ function markersOf(step, block, names) {
 
 // Drawing
 
+const WORDS = /^(?:auto|break|case|char|const|continue|default|do|double|else|extern|float|for|if|int|long|register|return|short|signed|sizeof|static|struct|switch|typedef|unsigned|void|volatile|while)$/;
+
+/**
+ * Splits C code into lines with elements for keywords, and for comments and directives. They only
+ * differ in weight and tone, because colours show the state of the program.
+ */
+function markWords(code) {
+  const lines = [[]];
+  const add = (text, tag) => text.split('\n').forEach((part, index) => {
+    if (index) lines.push([]);
+    if (part) lines[lines.length - 1].push(tag ? make(tag, '', part) : part);
+  });
+  for (const [text] of code.matchAll(/\/\*[^]*?(?:\*\/|(?![^]))|\/\/.*|^[ \t]*#.*|"(?:\\.|[^"\\\n])*"?|'(?:\\.|[^'\\\n])*'?|\w+|[^\w"'\/#\n]+|[^]/gm)) {
+    add(text, /^(?:\/[/*]|[ \t]*#)/.test(text) ? 'i' : WORDS.test(text) ? 'b' : null);
+  }
+  return lines;
+}
+
 function drawCode() {
+  const marked = trace.language === 'c' ? markWords(trace.code.replace(/\n$/, '')) : null;
   byId('code').replaceChildren(...trace.code.replace(/\n$/, '').split('\n').map((text, index) => {
-    const line = make('li', '', make('span', 'tag'), make('span', 'number', String(index + 1)), make('code', '', text));
+    const line = make('li', '', make('span', 'tag'), make('span', 'number', String(index + 1)), make('code', '', ...marked ? marked[index] : [text]));
     line.dataset.line = index + 1;
     line.addEventListener('click', () => chooseLine(index + 1));
     line.addEventListener('keydown', event => {
@@ -254,6 +275,7 @@ function drawCode() {
 function markLine(number, className, tag) {
   const line = byId('code').children[number - 1];
   if (!line) return;
+  line.classList.remove('waits');
   line.classList.add(className);
   line.firstChild.textContent = tag;
   return line;
@@ -267,7 +289,7 @@ function drawLines(step, previous) {
   for (const line of byId('code').children) {
     line.className = '';
     line.firstChild.textContent = '';
-    line.lastChild.textContent = texts[line.dataset.line - 1];
+    if (trace.language === 'sx') line.lastChild.textContent = texts[line.dataset.line - 1];
     line.toggleAttribute('tabindex', isChoosing);
     if (isChoosing) {
       line.tabIndex = 0;
@@ -279,6 +301,7 @@ function drawLines(step, previous) {
   const ran = position(previous);
   const place = position(step);
   let shown = null;
+  if (trace.language === 'c') for (const {line} of step.frames.slice(0, -1)) if (line) markLine(line, 'waits', 'waits');
   if (trace.language === 'sx') {
     if (place) {
       shown = markLine(place.line, 'word-line', 'next');
@@ -306,8 +329,13 @@ function drawLines(step, previous) {
   if (shown) {  // Scroll only the code panel, never the page
     const panel = byId('code').parentElement;
     const top = shown.offsetTop - byId('code').offsetTop;
-    if (top < panel.scrollTop + 30) panel.scrollTop = top - 60;
-    else if (top + 60 > panel.scrollTop + panel.clientHeight) panel.scrollTop = top + 90 - panel.clientHeight;
+    const height = shown.offsetHeight;
+    const seen = Math.floor(panel.clientHeight / height);
+    const space = byId('code').firstChild.offsetTop;
+    const line = Math.round((top - space) / height);
+    const first = (panel.scrollTop - space) / height;
+    if (line < first + 2) panel.scrollTop = space + (line - 2) * height;
+    else if (line + 3 > first + seen) panel.scrollTop = space + (line + 4 - seen) * height;
   }
 }
 
@@ -315,6 +343,7 @@ function drawStory(step, previous) {
   const story = byId('story');
   const parts = [];
   const code = text => make('code', '', text);
+  const before = (...children) => make('span', 'before', ...children);
   const place = position(step);
   const ran = position(previous);
   const frame = topFrame(step);
@@ -331,7 +360,7 @@ function drawStory(step, previous) {
   } else if (step.event === 'end') {
     parts.push('The program ends.');
   } else if (step.event === 'word') {
-    if (ran) parts.push(code(ran.text), ' ran. ');
+    if (ran) parts.push(before(code(ran.text), ' ran. '));
     parts.push('Next: ', code(place.text));
   } else if (step.event === 'call') {
     parts.push(code(functionLabel(frame.function)), ' starts');
@@ -342,7 +371,7 @@ function drawStory(step, previous) {
     });
     parts.push('.');
   } else {
-    if (ran && previous.event === 'line') parts.push('Ran ', code(ran.text), '. ');
+    if (ran && previous.event === 'line') parts.push(before('Ran ', code(ran.text), '. '));
     parts.push(place.kind === 'condition' ? `Next, line ${place.line} checks ` : `Next, line ${place.line}: `, code(place.text));
   }
   if (step.limit) parts.push(` Recording stopped here, after ${step.limit}.`);
@@ -839,8 +868,10 @@ function drawVariables(variables, functionName, step, before, previous) {
     const isHidden = names.slice(index + 1).some(other => describeVariable(other, functionName).name === known.name);
     const text = showVariable(step, variables[name], known);
     const old = before && name in before ? showVariable(previous, before[name], known) : null;
-    const entry = make('div', previous && text !== old ? 'changed' : '',
-      make('dt', '', known.name + (isHidden ? ' (outer)' : '')), make('dd', /freed|gone/.test(text) && isPointer(variables[name]) ? 'bad' : '', text));
+    const isChanged = previous && text !== old;
+    const entry = make('div', isChanged ? 'changed' : '', make('dt', '', known.name + (isHidden ? ' (outer)' : '')),
+      make('dd', /freed|gone/.test(text) && isPointer(variables[name]) ? 'bad' : '',
+        isChanged && old !== null && old !== '?' && old.length <= OLD_VALUE ? make('s', '', old) : null, text));
     if (known.type) entry.title = known.type;
     return entry;
   }));
@@ -905,7 +936,7 @@ function drawDiagram(description, boxes, lines, size) {
         arrowHead(x, y, dx, dy, className)];
     }),
     ...boxes.map(box => svg('g', {class: box.className},
-      svg('rect', {x: box.x - box.width / 2, y: box.y - 20, width: box.width, height: 40, rx: 6}),
+      svg('rect', {x: box.x - box.width / 2, y: box.y - 20, width: box.width, height: 40}),
       svg('text', {x: box.x, y: box.y + (box.detail ? -3 : 5)}, box.label),
       ...(box.detail ? [svg('text', {x: box.x, y: box.y + 13, class: 'detail'}, box.detail)] : []))),
     ...boxes.filter(box => box.above).map(box => svg('text', {x: box.x, y: box.y - 28, class: 'above'}, box.above))));
@@ -975,7 +1006,7 @@ function drawCalls() {
   panel.replaceChildren(make('h2', '', 'Call tree'), drawDiagram(text, boxes,
     started.filter(call => call.parent).map(call => [call.parent, call]),
     {width: Math.ceil(Math.max(...tree.map(call => call.x + call.width / 2)) + 4), height: Math.max(...tree.map(call => call.y)) + 24}),
-  make('p', 'note', 'Filled: running. Thick border: waiting for a call. Grey: done.'));
+  make('p', 'note', 'Filled: running. Thick border: waiting for a call. Pale: done.'));
 }
 
 function drawStack(step) {
@@ -1015,7 +1046,51 @@ function drawCount() {
     writes += (step.writes || []).filter(([block]) => !about(block).isVariable).length;
   }
   const accesses = reads || writes ? ` · cells read ${reads}, set ${writes}` : '';
-  byId('count').textContent = `Step ${current + 1} of ${trace.steps.length}${accesses}`;
+  const open = learning ? [...questions.keys()].filter(index => !(answers.get(index) || {}).done).length : 0;
+  byId('count').replaceChildren(open ? make('span', 'open', `${open} ${open === 1 ? 'question' : 'questions'} left · `) : '',
+    `Step ${current + 1} of ${trace.steps.length}${accesses}`);
+}
+
+/**
+ * Draws the run as a map: a mark for each step, from left to right, at the height of its line. Only lines
+ * that run have a height, so loops and calls have clear shapes. In Learn mode the marks after the
+ * current step are hidden, as they would give the answers away.
+ */
+function drawMap() {
+  const lines = trace.steps.map(lineOf);
+  const used = [...new Set(lines)].filter(line => line).sort((a, b) => a - b);
+  const mark = (line, index) => line ? `M${index + .06} ${used.indexOf(line) + .1}h.88v.8h-.88z` : '';
+  const draw = (tag, attributes, ...children) => {
+    const element = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [name, value] of Object.entries(attributes)) element.setAttribute(name, value);
+    element.append(...children);
+    return element;
+  };
+  const marks = lines.map(mark).join('');
+  const height = Math.max(used.length, 1);
+  // The inner svgs cut out the marks up to the current step, and the mark of that step
+  const svg = draw('svg', {viewBox: `0 0 ${lines.length} ${height}`, preserveAspectRatio: 'none', 'aria-hidden': 'true'},
+    draw('path', {d: marks, class: 'later'}), draw('svg', {id: 'mapDone', height}, draw('path', {d: marks})), draw('svg', {id: 'mapStep', height, width: 1}, draw('path', {d: marks, class: 'step'})));
+  byId('mapSteps').replaceChildren(svg);
+  byId('map').style.setProperty('--steps', lines.length);
+}
+
+function drawPlace() {
+  const count = trace.steps.length;
+  byId('map').style.setProperty('--at', current);
+  byId('mapDone').setAttribute('width', current);
+  byId('mapStep').setAttribute('x', current);
+  byId('mapStep').setAttribute('viewBox', `${current} 0 1 ${byId('mapStep').getAttribute('height')}`);
+  const slider = byId('slider');
+  slider.value = current;
+  const line = lineOf(trace.steps[current]);
+  slider.setAttribute('aria-valuetext', `Step ${current + 1} of ${count}${line ? `, line ${line}` : ''}`);
+  byId('mapMarks').replaceChildren(...!learning ? [] : [...questions].map(([index, {answer: right}]) => {
+    const reply = answers.get(index);
+    const mark = make('span', `mapMark${reply && reply.done ? reply.tries[0] === right ? ' right' : ' wrong' : ''}`);
+    mark.style.left = `${(index + .5) / count * 100}%`;
+    return mark;
+  }));
 }
 
 function draw() {
@@ -1032,7 +1107,7 @@ function draw() {
   drawOutput(step);
   drawCount();
   if (OPTIONS.isImage) drawImageParts();
-  byId('slider').value = current;
+  drawPlace();
   byId('back').disabled = byId('first').disabled = current === 0;
   byId('next').disabled = current === trace.steps.length - 1;
   byId('play').textContent = timer ? 'Pause' : 'Play';
@@ -1155,6 +1230,7 @@ function valuesInCondition() {
 function drawQuestion() {
   const panel = byId('question');
   panel.hidden = !asking;
+  document.body.classList.toggle('answering', asking);  // The question takes the place of the sentence about the step
   if (!asking) return;
   const reply = answers.get(current) || {tries: [], done: false};
   const {kind, answer: right, name} = questions.get(current);
@@ -1187,7 +1263,9 @@ function drawQuestion() {
   const button = make('button', reply.done ? 'main' : '', reply.done ? 'Continue' : 'Skip');
   button.type = 'button';
   button.addEventListener('click', () => go(current + 1));
-  parts.push(make('div', 'actions', button));
+  const form = parts.find(part => part.tagName === 'FORM');
+  if (form) form.append(button);
+  else parts.push(make('div', 'actions', button));
   const done = [...answers.entries()].filter(([, entry]) => entry.done);
   if (done.length) {
     const first = done.filter(([index, entry]) => entry.tries[0] === questions.get(index).answer).length;
@@ -1199,10 +1277,111 @@ function drawQuestion() {
 // Moving
 
 function go(target) {
+  const from = current;
   current = Math.max(0, Math.min(trace.steps.length - 1, target));
   asking = false;
   if (current === trace.steps.length - 1) stop();
+  const isMoving = Math.abs(current - from) === 1 && canMove();
+  document.body.classList.toggle('moving', isMoving);
+  const places = isMoving ? findPlaces() : null;
   draw();
+  if (isMoving) move(places);
+}
+
+const wantsLessMotion = matchMedia('(prefers-reduced-motion: reduce)');
+const canMove = () => !OPTIONS.isImage && !wantsLessMotion.matches && !document.hidden;
+
+/** Returns where the things are that can move from one step to the next: the next line, and the markers of arrays. */
+function findPlaces() {
+  const next = byId('code').querySelector('.next');
+  const markers = new Map();
+  byId('arrays').querySelectorAll('.array').forEach((array, index) => {
+    for (const marker of array.querySelectorAll('.marker')) {
+      const key = `${index} ${marker.textContent}`;
+      if (!markers.has(key)) markers.set(key, [marker, marker.getBoundingClientRect().left + array.lastChild.scrollLeft]);
+    }
+  });
+  return {top: next ? next.offsetTop : null, markers};
+}
+
+/** Lets things glide from their old places. The page is already complete, so this can be left out or stopped at any time. */
+function move(old) {
+  const {top, markers} = findPlaces();
+  const timing = {duration: 170, easing: 'cubic-bezier(.2, .7, .3, 1)'};
+  if (top !== null && old.top !== null && top !== old.top) {
+    const line = byId('code').querySelector('.next');
+    const [height, distance] = [line.offsetHeight, old.top - top];
+    line.animate([{transform: `translateY(${Math.min(distance, 0)}px) scaleY(${Math.abs(distance) / height + 1})`}, {transform: 'none'}], {...timing, pseudoElement: '::before'});
+  }
+  for (const [key, [marker, left]] of markers) {
+    const distance = old.markers.has(key) ? old.markers.get(key)[1] - left : 0;
+    if (distance) marker.animate([{transform: `translateX(${distance}px)`}, {transform: 'none'}], timing);
+  }
+  for (const value of document.querySelectorAll('.write .value, .changed dd')) {
+    value.animate([{transform: 'translateY(-7px)'}, {transform: 'none'}], timing);
+  }
+}
+
+/** Scrolls to the sentence about the step if it is out of sight, as after reading the text of a lesson. */
+function showWork() {
+  if (asking || OPTIONS.isImage) return;
+  const isNarrow = getComputedStyle(byId('code').parentElement).gridRowStart === 'auto';
+  const target = isShown('story') ? byId('story') : document.querySelector('.picture');
+  const {top, bottom} = target.getBoundingClientRect();
+  const code = document.querySelector('.code').getBoundingClientRect();
+  const highest = isNarrow ? code.bottom : code.top;
+  const lowest = document.querySelector('.controls').getBoundingClientRect().top;
+  if (top >= highest - 4 && bottom <= highest + (lowest - highest) * .5) return;
+  document.querySelector('.picture').scrollIntoView({behavior: canMove() ? 'smooth' : 'auto', block: 'start'});
+}
+
+/** Moves back or forward by hand. */
+function stepBy(direction) {
+  stop();
+  if (direction > 0) next();
+  else go(current - 1);
+  showWork();
+}
+
+/** Repeats the step while a button is held down, until a question comes. */
+function repeatWhileHeld(button, direction) {
+  let wait = null;
+  let isRepeated = false;
+  const end = () => { clearTimeout(wait); wait = null; };
+  const repeat = () => {
+    if (button.disabled || asking) return end();
+    isRepeated = true;
+    stepBy(direction);
+    wait = setTimeout(repeat, HOLD.step);
+  };
+  button.addEventListener('pointerdown', event => {
+    isRepeated = false;
+    if (event.button === 0) { end(); wait = setTimeout(repeat, HOLD.wait); }
+  });
+  for (const name of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(name, end);
+  button.addEventListener('contextmenu', event => { if (isRepeated) event.preventDefault(); });
+  button.addEventListener('click', () => {
+    if (!isRepeated) stepBy(direction);
+    isRepeated = false;
+  });
+}
+
+/** Lets the map be dragged with a finger or a mouse. The keyboard uses the slider inside it. */
+function startMap() {
+  const map = byId('map');
+  const goTo = event => {
+    const {left, width} = map.getBoundingClientRect();
+    const target = Math.max(0, Math.min(trace.steps.length - 1, Math.floor((event.clientX - left) / width * trace.steps.length)));
+    if (target !== current) go(target);
+  };
+  map.addEventListener('pointerdown', event => {
+    if (event.button !== 0) return;
+    stop();
+    map.setPointerCapture(event.pointerId);
+    goTo(event);
+    draw();
+  });
+  map.addEventListener('pointermove', event => { if (map.hasPointerCapture(event.pointerId)) goTo(event); });
 }
 
 /** Moves one step on, or opens the question of this step first. */
@@ -1211,7 +1390,7 @@ function next() {
     stop();
     asking = true;
     draw();
-    byId('question').scrollIntoView({block: 'nearest'});
+    document.querySelector('.picture').scrollIntoView({block: 'start'});  // With the data that gives the answer
     const input = byId('question').querySelector('input');
     if (input) input.focus({preventScroll: true});
   } else if (!asking || (answers.get(current) || {}).done) {
@@ -1241,6 +1420,8 @@ function setMode(isLearning) {
   byId('explore').setAttribute('aria-pressed', !learning);
   byId('learn').setAttribute('aria-pressed', learning);
   byId('lesson').hidden = !learning || !DATA.lesson;
+  byId('more').hidden = !learning || !(DATA.lesson || DATA.following);
+  document.body.classList.toggle('learning', learning);
   draw();
 }
 
@@ -1261,6 +1442,7 @@ function openProgram(index) {
   byId('barsLabel').hidden = !trace.steps.some(step => Object.keys(step.blocks).some(number =>
     !about(number).struct && !about(number).isVariable && about(number).type !== 'c' && canHaveBars(content(step, number))));
   drawCode();
+  drawMap();
   setMode(learning && trace.language === 'c');
 }
 
@@ -1269,10 +1451,13 @@ function drawLesson() {
   if (!lesson) return;
   const answerPanel = make('details', '', make('summary', '', 'Show the answer'), make('p', '', lesson.change.answer));
   byId('lesson').replaceChildren(...[
-    make('p', 'goal', lesson.goal),
-    ...lesson.intro.map(text => make('p', '', text)),
+    make('h2', 'goal', lesson.goal),
+    ...lesson.intro.map(text => make('p', '', text))]);
+  const following = DATA.following ? make('a', 'following', `Next lesson: ${DATA.following.title}`) : null;
+  if (following) following.href = DATA.following.address;
+  byId('more').replaceChildren(...[
     make('details', '', make('summary', '', 'Then change one thing'), make('p', '', lesson.change.task), answerPanel),
-    lesson.growth ? drawGrowth(lesson.growth) : null].filter(Boolean));
+    lesson.growth ? drawGrowth(lesson.growth) : null, following].filter(Boolean));
 }
 
 /** Shows how much work the algorithm does for several sizes, as counted when the page was made. */
@@ -1315,6 +1500,13 @@ function applyOptions() {
   document.body.classList.toggle('image', Boolean(OPTIONS.isImage));
   document.body.classList.toggle('one-column', !isShown('code') || (OPTIONS.views || []).length === 1);
   for (const panel of document.querySelectorAll('[data-view]')) panel.toggleAttribute('data-off', !isShown(panel.dataset.view));
+  if (OPTIONS.isImage) {  // An image has the same layout at any width
+    const sheet = document.styleSheets[0];
+    for (let index = sheet.cssRules.length - 1; index >= 0; index--) {
+      const {media} = sheet.cssRules[index];
+      if (media && media.mediaText.includes('max-width')) sheet.deleteRule(index);
+    }
+  }
   if (OPTIONS.step) go(OPTIONS.step);
 }
 
@@ -1324,9 +1516,10 @@ function start() {
   byId('explore').addEventListener('click', () => setMode(false));
   byId('learn').addEventListener('click', () => setMode(true));
   byId('first').addEventListener('click', () => { stop(); go(0); });
-  byId('back').addEventListener('click', () => { stop(); go(current - 1); });
-  byId('next').addEventListener('click', () => { stop(); next(); });
+  repeatWhileHeld(byId('back'), -1);
+  repeatWhileHeld(byId('next'), 1);
   byId('play').addEventListener('click', togglePlay);
+  startMap();
   byId('slider').addEventListener('input', event => { stop(); go(Number(event.target.value)); });
   byId('speed').addEventListener('change', () => { if (timer) { stop(); togglePlay(); } });
   byId('bars').addEventListener('change', draw);
@@ -1334,8 +1527,8 @@ function start() {
     if (event.ctrlKey || event.altKey || event.metaKey || event.target.matches('input, select')) return;
     if (event.key === ' ' && event.target.closest('button, summary')) return;
     const actions = {
-      ArrowRight: () => { stop(); next(); },
-      ArrowLeft: () => { stop(); go(current - 1); },
+      ArrowRight: () => stepBy(1),
+      ArrowLeft: () => stepBy(-1),
       Home: () => { stop(); go(0); },
       End: () => { stop(); go(trace.steps.length - 1); },
       ' ': togglePlay

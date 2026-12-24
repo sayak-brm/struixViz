@@ -74,6 +74,8 @@ class RenderTest(unittest.TestCase):
             svg = file.read()
         root = ElementTree.fromstring(svg)
         self.assertNotIn('foreignObject', svg)
+        self.assertRegex(svg, r'@font-face[^}]*data:font/woff2')  # Looks the same everywhere
+        self.assertNotIn('http', re.sub(r'http://www\.w3\.org/2000/svg', '', svg))
         texts = [''.join(element.itertext()) for element in root.iter('{http://www.w3.org/2000/svg}text')]
         for text in ('struct Node', 'rest', 'NULL', 'Calls and variables'):
             self.assertIn(text, [found.strip() for found in texts])
@@ -94,7 +96,7 @@ class RenderTest(unittest.TestCase):
         self.assertIn('struct Node', svg)
         self.assertNotIn('Calls and variables', svg)
         self.assertNotIn('Step 57', svg)
-        self.assertIn('rgb(16, 26, 28)', svg)
+        self.assertIn('fill="rgb(14, 21, 48)"', svg)  # --page of the dark colours
 
     def test_step_after_a_line(self):
         for step, line in (('after:9:2', 5), ('after:17', 18), ('line:9:2', 9)):  # Line 17 calls the sort

@@ -95,7 +95,13 @@ These lessons are ready to use:
 Each lesson ends with a small change to think about. The lessons on searching, sorting, recursion, heaps,
 search trees and hash tables also show how the work grows when there is more data.
 
-You can also use the keyboard: left and right arrows to step, space to play or pause.
+The marks above the buttons are a map of the whole run: one mark for each step, at the height of its line in the code. A loop
+is a pattern that repeats, and a call jumps to another height. Drag along the map to move through the run. In Learn mode it
+fills up as you go, and the small squares are the questions.
+
+You can also use the keyboard: left and right arrows to step, space to play or pause. Hold **Next** or **Back** to keep going.
+
+In the picture, a filled cell was just set, a cell with a ring was just read, and a crossed-out value is the one from before.
 
 ## What to know before you start
 
@@ -173,3 +179,6 @@ optional `growth.c` runs the algorithm for several sizes.
 ## Licence
 
 Copyright 2026 Sayak Brahmachari. Free to use under the [Apache License 2.0](LICENSE).
+
+The pages contain the typeface [Recursive](https://github.com/arrowtype/recursive), under the
+[SIL Open Font License 1.1](struixviz/viewer/font/LICENSE.txt).

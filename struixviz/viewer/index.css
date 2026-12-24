@@ -1,0 +1,71 @@
+
+/* The start page. It uses the colours and the parts of the page of a program. */
+html { scroll-behavior: auto; scroll-padding-top: 72px; }
+body.index { background: var(--sheet); }
+.index nav { margin-left: auto; display: flex; gap: 24px; }
+.index nav a { display: flex; align-items: center; min-height: 44px; font-weight: 600; text-decoration: none; }
+.index nav a:hover { text-decoration: underline; }
+
+.hero { display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); gap: 28px 56px; padding: 36px var(--side) 0; align-items: end; }
+.hero h1 { font-size: clamp(2.25rem, 5vw, 4.5rem); line-height: 1; font-weight: 800; letter-spacing: -.02em; text-wrap: balance; }
+.hero .start { display: grid; gap: 16px; max-width: 34rem; font-size: 1.1rem; }
+.ways { display: flex; flex-wrap: wrap; gap: 10px; }
+.ways a { display: inline-flex; align-items: center; min-height: 50px; padding: 0 20px; border: 2px solid var(--ink); font-weight: 700; text-decoration: none; }
+.ways a:first-child { background: var(--now); border-color: var(--now); color: var(--on-now); font-weight: 800; }
+.ways a:hover { border-color: var(--ink); text-decoration: underline; }
+
+/* The code of a real run on the left, with its marks in the same rows on the right */
+.demo { --row: 21px; grid-column: 1 / -1; margin: 8px calc(-1 * var(--side)) 0; background: var(--page);
+  display: grid; grid-template-columns: minmax(0, 480px) minmax(0, 1fr); }
+.demoCode { --is-mono: 1; list-style: none; margin: 0; padding: 16px 0; font-family: var(--mono); font-size: 14px; line-height: var(--row); }
+.demoCode li { white-space: pre; height: var(--row); padding-left: var(--side); overflow: hidden; }
+.demoCode span { display: inline-block; width: 2ch; margin-right: 2ch; text-align: right; color: var(--soft); }
+.demoCode .next span { color: inherit; }
+.demoCode b { font-weight: 650; }
+.demoCode .next { background: var(--now); color: var(--on-now); font-weight: 600; }
+.demoMap { position: relative; margin: 16px var(--side) 16px 0; cursor: ew-resize; touch-action: pan-y; }
+.demoMap svg { position: absolute; inset: 0; width: 100%; height: 100%; fill: var(--ink); }
+.demoMap input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: ew-resize; }
+.demoMap:has(:focus-visible) { outline: 3px solid var(--read); outline-offset: 2px; }
+.demo figcaption { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; align-items: center; padding: 0 0 20px; }
+.demoStory { padding: 0 24px 0 var(--side); }
+.demoStory strong { display: block; font-size: 1.25rem; }
+.demo .cells { overflow: visible; }
+
+.list { padding: 72px var(--side) 0; }
+.list h2 { font-size: 2.25rem; line-height: 1.1; font-weight: 800; letter-spacing: -.01em; }
+.scale { margin: 8px 0 20px; max-width: 60ch; color: var(--soft); }
+.topic { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 0 32px; border-top: 2px solid var(--ink); }
+.topic h3 { padding: 16px 0; font-size: 1.05rem; line-height: 1.4; font-weight: 700; }
+.topic ul { list-style: none; margin: 0; padding: 0; }
+.topic li + li { border-top: 1px solid var(--line); }
+.lessonLink { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: 4px 40px; align-items: center; padding: 14px 0; text-decoration: none; position: relative; }
+.lessonLink strong { display: block; font-size: 1.15rem; line-height: 1.35; font-weight: 700; }
+.lessonLink:hover strong { text-decoration: underline 2px; text-underline-offset: 3px; }
+.lessonLink span { color: var(--soft); }
+.lessonLink .steps { display: block; font-size: .9rem; }
+.runLine { height: 48px; margin-bottom: 4px; }
+.runLine svg { display: block; width: 100%; height: 100%; fill: var(--ink); }
+.lessonLink:is(:hover, :focus-visible) .runLine { background: var(--now); }
+.lessonLink:is(:hover, :focus-visible) .runLine svg { fill: var(--on-now); }
+.end { padding: 64px var(--side) 40px; color: var(--soft); display: grid; gap: 4px; }
+
+@media (max-width: 900px) {
+  .index .top { padding-top: 0; }
+  .index .top .brand span { position: static; width: auto; height: auto; clip-path: none; }
+  .index nav { gap: 16px; }
+  .hero { grid-template-columns: minmax(0, 1fr); padding-top: 20px; gap: 18px; }
+  .hero .start { font-size: 1rem; }
+  .demo { grid-template-columns: minmax(0, 1fr); }
+  .demoCode { padding-bottom: 0; order: 1; }
+  .demoMap { height: 130px; margin: 16px var(--side) 0; }
+  .demo figcaption { grid-template-columns: minmax(0, 1fr); gap: 14px; padding: 14px 0 0; }
+  .demoStory { padding: 0 var(--side); }
+  .demo .cells { padding: 0 var(--side); }
+  .demoCode { padding: 4px 0 16px; }
+  .list { padding-top: 52px; }
+  .topic { grid-template-columns: minmax(0, 1fr); }
+  .topic h3 { padding-bottom: 0; }
+  .lessonLink { grid-template-columns: minmax(0, 1fr); gap: 8px; }
+  .runLine { height: 40px; }
+}

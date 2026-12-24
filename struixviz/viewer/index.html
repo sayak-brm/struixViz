@@ -3,24 +3,51 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="struixViz runs a small C program and turns it into a page that you step through, forwards and backwards.">
 <title>struixViz</title>
+{{head}}
 <style>
 {{style}}
 </style>
 </head>
 <body class="index">
+<header class="top">
+  {{brand}}
+  <nav aria-label="Pages"><a href="#lessons">Lessons</a><a href="#examples">Examples</a>{{editorLink}}</nav>
+</header>
 <main>
-<h1>struixViz</h1>
-<p>Step through a program, forwards and backwards, and see its data change.</p>
-{{start}}
-<h2>Lessons</h2>
-{{lessons}}
-<h2>Examples</h2>
-<ul>
-{{examples}}
-</ul>
-{{notices}}
+  <section class="hero">
+    <h1>See what your C program is doing, one line at a time.</h1>
+    <div class="start">
+      <p>Step through a program, forwards and backwards. See which line runs, how variables and arrays change, and which function called which.</p>
+      <p class="ways">{{start}}</p>
+    </div>
+    <figure class="demo" id="demo">
+      <ol class="demoCode">{{demoCode}}</ol>
+      <div class="demoMap" id="demoMap" style="--steps: {{demoSteps}}; --at: {{demoAt}}">
+        <div class="mapNow"></div>
+        {{demoRun}}
+        <input type="range" id="demoSlider" min="0" max="{{demoLast}}" value="{{demoAt}}" aria-label="Step of the bubble sort">
+      </div>
+      <figcaption>
+        <p class="demoStory"><strong id="demoStep">{{demoStory}}</strong> A bubble sort: each mark is one step, at the height of the line that runs. Drag to go through it.</p>
+        <div class="cells" id="demoCells">{{demoCells}}</div>
+      </figcaption>
+    </figure>
+  </section>
+  <section class="list" id="lessons">
+    <h2>Lessons</h2>
+    <p class="scale">Each lesson runs a real program. The marks are its steps, from left to right, each at the height of the line that runs.</p>
+    {{lessons}}
+  </section>
+  <section class="list" id="examples">
+    <h2>Examples</h2>
+    <p class="scale">Programs without questions, to look around in.</p>
+    {{examples}}
+  </section>
 </main>
+<footer class="end">{{notices}}<p>struixViz is free to use under the Apache License 2.0. <a href="https://github.com/sayak-brm/struixViz">Source code</a></p></footer>
+<script type="application/json" id="demoData">{{demoData}}</script>
 <script>
 {{script}}
 </script>

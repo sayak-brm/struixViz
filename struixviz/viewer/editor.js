@@ -30,7 +30,7 @@ function loadDraft() {
 function drawEditor(badLines = []) {
   const lines = editor.value.split('\n');
   byId('gutter').replaceChildren(...lines.map((_, index) => make('li', badLines.includes(index + 1) ? 'bad' : '', String(index + 1))));
-  editor.style.height = `${lines.length * 1.7 * 14 + 20}px`;
+  editor.style.height = `${lines.length * parseFloat(getComputedStyle(editor).lineHeight) + 24}px`;
   editor.style.width = `max(100%, ${Math.max(...lines.map(line => line.length)) + 4}ch)`;
 }
 
@@ -121,6 +121,7 @@ function showErrors(errors) {
       button.addEventListener('click', () => selectLine(line));
       return make('li', '', button, `: ${message}`);
     })));
+  byId('result').scrollIntoView({block: 'nearest'});
 }
 
 function selectLine(line) {
