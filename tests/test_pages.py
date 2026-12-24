@@ -548,6 +548,61 @@ return 0; }''')
         tab.locator('#next').click()
         self.assertEqual(tab.evaluate('current'), at + 1)
 
+    def test_key_after_hold(self):
+        """The keyboard works on a button that was held, also if the pointer left it or the run ended."""
+        tab = self.open('binary-search')
+        tab.evaluate('setMode(false)')
+        button = tab.locator('#next')
+        button.hover()
+        tab.mouse.down()
+        tab.wait_for_function('current >= 3')
+        tab.mouse.move(5, 5)
+        tab.mouse.up()
+        at = tab.evaluate('current')
+        button.press('Enter')
+        self.assertEqual(tab.evaluate('current'), at + 1)
+        button.hover()
+        tab.mouse.down()
+        tab.wait_for_function('current === trace.steps.length - 1', timeout=8000)
+        tab.mouse.up()
+        tab.evaluate('go(0)')
+        button.press('Enter')
+        self.assertEqual(tab.evaluate('current'), 1)
+
+    def test_steps_keep_the_place(self):
+        """Stepping brings the sentence into view from above, but does not take away what the reader scrolled down to."""
+        for size in ((1280, 720), (375, 740)):
+            with self.subTest(size):
+                tab = self.open('merge-sort', viewport=dict(zip(('width', 'height'), size)), reduced_motion='reduce')
+                tab.evaluate('setMode(false); go(20); scrollTo(0, 0)')
+                tab.keyboard.press('ArrowRight')
+                story, controls = tab.locator('#story').bounding_box(), tab.locator('.controls').bounding_box()
+                self.assertTrue(0 <= story['y'] and story['y'] + story['height'] <= controls['y'])
+                tab.evaluate('scrollTo(0, 1e6)')
+                for key in ('ArrowRight', 'ArrowLeft'):
+                    place = tab.evaluate('scrollY')
+                    self.assertGreater(place, 200)
+                    tab.keyboard.press(key)
+                    self.assertGreater(tab.evaluate('scrollY'), place - 120)
+
+    def test_frame_keeps_the_page_around_it(self):
+        trace = page.trace_file(os.path.join(page.LESSONS, 'merge-sort', 'program.c'))
+        for views in (['arrays'], ['code', 'arrays'], None):
+            with self.subTest(views):
+                inner = page.make_page('Sort', [{'label': 'Sort', **trace}], options={'views': views, 'isEmbedded': True})
+                outer = '<div style="height: 500px"></div><iframe src="inner.html" width="700" height="420"></iframe><div style="height: 2000px"></div>'
+                context = self.browser.new_context(viewport={'width': 1000, 'height': 800})
+                self.addCleanup(context.close)
+                tab = context.new_page()
+                tab.route('**/*', lambda route: route.fulfill(content_type='text/html', body=inner if 'inner' in route.request.url else outer))
+                tab.goto('http://localhost/outer.html')
+                frame = tab.frame(url='**/inner.html')
+                for _ in range(3):
+                    frame.locator('#next').dispatch_event('click')
+                frame.wait_for_function('current === 3')
+                tab.wait_for_timeout(300)
+                self.assertEqual(tab.evaluate('scrollY'), 0)
+
     def test_motion(self):
         for motion, isMoving in (('no-preference', True), ('reduce', False)):
             tab = self.open('binary-search', reduced_motion=motion)

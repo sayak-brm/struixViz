@@ -88,6 +88,10 @@ class RenderTest(unittest.TestCase):
         first, second = (Image.open(self.path(name)).convert('RGB') for name in ('a.png', 'b.png'))
         self.assertEqual(first.size, second.size)
         self.assertLess(max(ImageStat.Stat(ImageChops.difference(first, second)).mean), 4)
+        bars = [element for element in root.iter('{http://www.w3.org/2000/svg}rect') if element.get('width') == '7']
+        self.assertEqual(len(bars), 1)  # Beside the line that ran
+        x, y = (int(float(bars[0].get(name))) for name in ('x', 'y'))
+        self.assertEqual(first.getpixel((x + 3, y + 8)), second.getpixel((x + 3, y + 8)))
 
     def test_views_and_theme(self):
         self.assertEqual(self.render(LIST, '-o', 'a.svg', '--step', '57', '--view', 'structs', '--theme', 'dark')[0], 0)

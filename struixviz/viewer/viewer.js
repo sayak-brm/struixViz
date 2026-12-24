@@ -1322,17 +1322,25 @@ function move(old) {
   }
 }
 
-/** Scrolls to the sentence about the step if it is out of sight, as after reading the text of a lesson. */
+/** Returns how far this page has to scroll down to the picture. scrollIntoView would also move a page around this one. */
+function findPicture() {
+  const picture = document.querySelector('.picture');
+  return picture.getBoundingClientRect().top - parseFloat(getComputedStyle(picture).scrollMarginTop);
+}
+
+/**
+ * Scrolls down to the sentence about the step if it is still below, as after reading the text of a lesson.
+ * A reader who went further down, to the variables or the output, stays there.
+ */
 function showWork() {
   if (asking || OPTIONS.isImage) return;
   const isNarrow = getComputedStyle(byId('code').parentElement).gridRowStart === 'auto';
-  const target = isShown('story') ? byId('story') : document.querySelector('.picture');
-  const {top, bottom} = target.getBoundingClientRect();
+  const lowestPart = isShown('story') ? byId('story').getBoundingClientRect().bottom : document.querySelector('.picture').getBoundingClientRect().top;
   const code = document.querySelector('.code').getBoundingClientRect();
   const highest = isNarrow ? code.bottom : code.top;
   const lowest = document.querySelector('.controls').getBoundingClientRect().top;
-  if (top >= highest - 4 && bottom <= highest + (lowest - highest) * .5) return;
-  document.querySelector('.picture').scrollIntoView({behavior: canMove() ? 'smooth' : 'auto', block: 'start'});
+  const distance = findPicture();
+  if (distance > 0 && lowestPart > highest + (lowest - highest) * .5) window.scrollBy({top: distance, behavior: canMove() ? 'smooth' : 'auto'});
 }
 
 /** Moves back or forward by hand. */
@@ -1360,8 +1368,8 @@ function repeatWhileHeld(button, direction) {
   });
   for (const name of ['pointerup', 'pointercancel', 'pointerleave']) button.addEventListener(name, end);
   button.addEventListener('contextmenu', event => { if (isRepeated) event.preventDefault(); });
-  button.addEventListener('click', () => {
-    if (!isRepeated) stepBy(direction);
+  button.addEventListener('click', event => {
+    if (!isRepeated || event.detail === 0) stepBy(direction);  // 0: not from a pointer
     isRepeated = false;
   });
 }
@@ -1390,7 +1398,7 @@ function next() {
     stop();
     asking = true;
     draw();
-    document.querySelector('.picture').scrollIntoView({block: 'start'});  // With the data that gives the answer
+    window.scrollBy(0, findPicture());  // With the data that gives the answer
     const input = byId('question').querySelector('input');
     if (input) input.focus({preventScroll: true});
   } else if (!asking || (answers.get(current) || {}).done) {

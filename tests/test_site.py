@@ -76,7 +76,7 @@ class SiteTest(unittest.TestCase):
         self.assertIn('scanf', tab.locator('#source').input_value())
         self.assertEqual(self.errors, [])
         self.assertEqual([url for url in self.requests if not url.startswith(self.address)], [])
-        self.assertTrue(tab.evaluate("document.fonts.check('16px Recursive')"))
+        self.assertTrue(tab.evaluate("[...document.fonts].some(font => font.family.replaceAll('\"', '') === 'Recursive' && font.status === 'loaded')"))
         self.assertTrue(any(url.endswith(page.font_name()) for url in self.requests))
 
     def test_mistakes(self):

@@ -101,7 +101,7 @@ fills up as you go, and the small squares are the questions.
 
 You can also use the keyboard: left and right arrows to step, space to play or pause. Hold **Next** or **Back** to keep going.
 
-In the picture, a filled cell was just set, a cell with a ring was just read, and a crossed-out value is the one from before.
+In the picture, a filled cell was just set, a cell with a ring was just read, and a small crossed-out value is the one from before.
 
 ## What to know before you start
 

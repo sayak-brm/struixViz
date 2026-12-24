@@ -43,9 +43,10 @@
     }
     const shadow = style.boxShadow.match(/^(rgba?\([^)]*\)) (\S+)px (\S+)px (\S+)px (\S+)px inset$/);
     if (!shadow) return;
-    const [offset, spread] = [Number(shadow[3]), Number(shadow[5])];
+    const [side, offset, spread] = [Number(shadow[2]), Number(shadow[3]), Number(shadow[5])];
     if (spread) add('rect', {x: round(x + spread / 2), y: round(y + spread / 2), width: round(width - spread), height: round(height - spread), fill: 'none', stroke: shadow[1], 'stroke-width': spread});
     else if (offset < 0) add('rect', {x: round(x), y: round(y + height + offset), width: round(width), height: -offset, fill: shadow[1]});
+    else if (side > 0) add('rect', {x: round(x), y: round(y), width: side, height: round(height), fill: shadow[1]});
   }
 
   /** Draws the text of a node, line by line. */
