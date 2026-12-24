@@ -50,6 +50,8 @@ body.index { background: var(--sheet); }
 .lessonLink:is(:hover, :focus-visible) .runLine svg { fill: var(--on-now); }
 .end { padding: 64px var(--side) 40px; color: var(--soft); display: grid; gap: 4px; }
 
+.heart { width: 1.15em; height: 1.15em; vertical-align: -.2em; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linejoin: round; }
+
 @media (max-width: 900px) {
   .index .top { padding-top: 0; }
   .index .top .brand span { position: static; width: auto; height: auto; clip-path: none; }

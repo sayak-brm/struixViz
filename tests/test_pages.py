@@ -598,7 +598,8 @@ return 0; }''')
         tab = self.open('index')
         self.assertEqual(tab.locator('.lessonLink svg').count(), len(page.lesson_ids()) + len(os.listdir(page.EXAMPLES)))
         self.assertIn('line 9 runs next', tab.locator('#demoStep').inner_text())
-        self.assertIn('Made with <3 by Sayak B.', tab.locator('footer').inner_text())
+        self.assertRegex(tab.locator('footer').inner_text(), r'Made with\s+by Sayak B\.')
+        self.assertTrue(tab.locator('footer').get_by_role('img', name='love').is_visible())
         numbers = lambda: [int(value) for value in tab.locator('#demoCells .value').all_inner_texts()]
         self.assertEqual(sorted(numbers()), [1, 1, 2, 3, 5])  # In the middle of a swap
         tab.locator('#demoSlider').press('End')
