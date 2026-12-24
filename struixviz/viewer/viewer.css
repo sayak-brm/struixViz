@@ -199,6 +199,7 @@ main { flex: 1; min-width: 0; }
 .question button:hover:not(:disabled) { background: #ffd970; }
 .question button.main { background: var(--on-now); color: #fff; }
 .question .wrong { font-weight: 700; }
+.question .note { color: inherit; }
 .question input { font-size: 1.1rem; font-weight: 600; width: 7em; min-height: 46px; padding: 4px 12px;
   color: #14205a; background: #fff; border: 2px solid #14205a; border-radius: 0; }
 .question :focus-visible { outline-color: #14205a; }

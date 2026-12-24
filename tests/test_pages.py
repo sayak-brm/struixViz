@@ -499,6 +499,23 @@ return 0; }''')
         self.assertIn('cells read', tab.locator('#count').inner_text())  # The lesson says to watch this
         self.assertIn('questions left' if tab.evaluate('questions.size') > 3 else 'question left', tab.locator('#count').inner_text())
 
+    def test_contrast_of_questions(self):
+        """Every state of a question can be read: open, after a wrong try, answered, and with the score of earlier ones."""
+        for scheme in ('light', 'dark'):
+            with self.subTest(scheme):
+                tab = self.open('bubble-sort', color_scheme=scheme)
+                kinds = set()
+                for step, question in tab.evaluate('[...questions].slice(0, 6)'):
+                    tab.evaluate(f'go({step}); next()')
+                    self.assertEqual(tab.evaluate(CONTRAST), [])
+                    tab.evaluate(f"answer({question['answer']} + 1)")
+                    self.assertEqual(tab.evaluate(CONTRAST), [])
+                    tab.evaluate(f"answer({question['answer']})")
+                    self.assertIn('Right first time', tab.locator('#question .note').inner_text())
+                    self.assertEqual(tab.evaluate(CONTRAST), [])
+                    kinds.add(question['kind'])
+                self.assertEqual(kinds, {'line', 'cell'})
+
     def test_old_value(self):
         """A variable that changed shows its value from before, but one that is new or had no value does not."""
         tab = self.make('int main() { int a = 4; int b;\na = 5;\nb = 6;\nreturn a; }')
@@ -581,6 +598,7 @@ return 0; }''')
         tab = self.open('index')
         self.assertEqual(tab.locator('.lessonLink svg').count(), len(page.lesson_ids()) + len(os.listdir(page.EXAMPLES)))
         self.assertIn('line 9 runs next', tab.locator('#demoStep').inner_text())
+        self.assertIn('Made with <3 by Sayak B.', tab.locator('footer').inner_text())
         numbers = lambda: [int(value) for value in tab.locator('#demoCells .value').all_inner_texts()]
         self.assertEqual(sorted(numbers()), [1, 1, 2, 3, 5])  # In the middle of a swap
         tab.locator('#demoSlider').press('End')
