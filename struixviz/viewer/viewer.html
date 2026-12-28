@@ -4,13 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{title}} · struixViz</title>
+{{head}}
 <style>
 {{style}}
 </style>
 </head>
 <body>
 <header class="top">
-  {{home}}
+  {{brand}}
   <h1 id="title"></h1>
   <div class="choice" id="programs" role="group" aria-label="Program" hidden></div>
   <div class="choice" id="modes" role="group" aria-label="Mode">
@@ -19,8 +20,9 @@
   </div>
 </header>
 <main>
-  <section id="lesson" class="lesson" hidden></section>
+  <noscript><p class="needs">This page needs JavaScript to step through the program.</p></noscript>
   <div class="work">
+    <section id="lesson" class="lesson" aria-label="Lesson" hidden></section>
     {{editor}}
     <section class="code" data-view="code" aria-label="Program"><ol id="code"></ol></section>
     <section class="picture" aria-label="Data">
@@ -32,11 +34,17 @@
       <div id="stack"></div>
       <div id="frames" data-view="stack"></div>
       <div id="output" data-view="output"></div>
+      <div id="more" class="more" hidden></div>
     </section>
   </div>
 </main>
 <footer class="controls">
-  <input type="range" id="slider" min="0" value="0" aria-label="Step">
+  <div class="map" id="map">
+    <div id="mapNow" class="mapNow"></div>
+    <div id="mapSteps"></div>
+    <div id="mapMarks"></div>
+    <input type="range" id="slider" min="0" value="0" aria-label="Step">
+  </div>
   <div class="buttons">
     <button type="button" id="first" title="First step (Home)">Start</button>
     <button type="button" id="back" title="Step back (left arrow)">Back</button>
@@ -47,9 +55,9 @@
       <option value="800" selected>Normal</option>
       <option value="250">Fast</option>
     </select>
-    <label id="barsLabel"><input type="checkbox" id="bars"> Bars</label>
-    <span id="count" class="count"></span>
   </div>
+  <label id="barsLabel"><input type="checkbox" id="bars"> Bars</label>
+  <p id="count" class="count"></p>
 </footer>
 <script type="application/json" id="data">{{data}}</script>
 <script>

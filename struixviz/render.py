@@ -153,6 +153,7 @@ class Camera:
         self.tab = browser.new_page(viewport={'width': 1600, 'height': 1000}, device_scale_factor=scale)
         self.tab.route('**/*', lambda route: route.abort())  # The page needs nothing else
         self.tab.set_content(html)
+        self.tab.evaluate('Promise.all([...document.fonts].map(font => font.load()))')
 
     def show(self, index):
         """Show a step. Returns the width and height of its content."""

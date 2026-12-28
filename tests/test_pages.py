@@ -461,9 +461,231 @@ return 0; }''')
         tab.get_by_role('button', name='Play').click()
         tab.wait_for_function('current === trace.steps.length - 1 && !timer', timeout=5000)
 
+    def test_map(self):
+        """The map has a mark for each step, can be dragged, and does not give answers away in Learn mode."""
+        tab = self.open('bubble-sort')
+        self.assertEqual(tab.evaluate("[document.querySelector('#mapDone path').getAttribute('d').split('M').length - 1, trace.steps.filter(lineOf).length]"), [93, 93])
+        self.assertFalse(tab.locator('.map .later').is_visible())
+        self.assertEqual(tab.locator('.mapMark').count(), tab.evaluate('questions.size'))
+        tab.get_by_role('button', name='Explore').click()
+        self.assertTrue(tab.locator('.map .later').is_visible())
+        self.assertEqual(tab.locator('.mapMark').count(), 0)
+        box = tab.locator('#map').bounding_box()
+        at = lambda step: box['x'] + (step + .5) / 93 * box['width']
+        tab.mouse.move(at(20), box['y'] + 20)
+        tab.mouse.down()
+        self.assertIn('Step 21 of 93', tab.locator('#count').inner_text())
+        tab.mouse.move(at(60), box['y'] - 90)  # Also when the pointer leaves the map
+        self.assertIn('Step 61 of 93', tab.locator('#count').inner_text())
+        tab.mouse.up()
+        tab.mouse.move(at(30), box['y'] + 20)
+        self.assertEqual(tab.evaluate('current'), 60)
+        now = tab.locator('#mapNow').bounding_box()
+        self.assertAlmostEqual(now['x'] + now['width'] / 2, at(60), delta=1)
+        tab.locator('#slider').press('ArrowRight')
+        self.assertEqual(tab.evaluate('current'), 61)
+        self.assertRegex(tab.locator('#slider').get_attribute('aria-valuetext'), r'^Step 62 of 93, line \d+$')
+        self.assertEqual(self.errors, [])
+
+    def test_answers_on_the_map(self):
+        tab = self.open('linear-search')
+        for index, (first, kind) in enumerate(((True, 'right'), (False, 'wrong'))):
+            tab.evaluate(f"go([...questions.keys()][{index}])")
+            tab.keyboard.press('ArrowRight')
+            right = tab.evaluate('questions.get(current).answer')
+            for line in [right] if first else [1, right]:
+                tab.locator('#code li').nth(line - 1).click()
+            self.assertEqual(tab.locator(f'.mapMark.{kind}').count(), 1)
+        self.assertIn('cells read', tab.locator('#count').inner_text())  # The lesson says to watch this
+        self.assertIn('questions left' if tab.evaluate('questions.size') > 3 else 'question left', tab.locator('#count').inner_text())
+
+    def test_contrast_of_questions(self):
+        """Every state of a question can be read: open, after a wrong try, answered, and with the score of earlier ones."""
+        for scheme in ('light', 'dark'):
+            with self.subTest(scheme):
+                tab = self.open('bubble-sort', color_scheme=scheme)
+                kinds = set()
+                for step, question in tab.evaluate('[...questions].slice(0, 6)'):
+                    tab.evaluate(f'go({step}); next()')
+                    self.assertEqual(tab.evaluate(CONTRAST), [])
+                    tab.evaluate(f"answer({question['answer']} + 1)")
+                    self.assertEqual(tab.evaluate(CONTRAST), [])
+                    tab.evaluate(f"answer({question['answer']})")
+                    self.assertIn('Right first time', tab.locator('#question .note').inner_text())
+                    self.assertEqual(tab.evaluate(CONTRAST), [])
+                    kinds.add(question['kind'])
+                self.assertEqual(kinds, {'line', 'cell'})
+
+    def test_old_value(self):
+        """A variable that changed shows its value from before, but one that is new or had no value does not."""
+        tab = self.make('int main() { int a = 4; int b;\na = 5;\nb = 6;\nreturn a; }')
+        old = []
+        for step in range(tab.evaluate('trace.steps.length')):
+            tab.evaluate(f'go({step})')
+            old += tab.locator('.variables .changed').all_text_contents()
+        self.assertEqual(old, ['a4', 'b?', 'a45', 'b6'])
+        tab.evaluate("go(trace.steps.findIndex(step => topFrame(step).variables.a === 5))")
+        self.assertEqual(tab.locator('.variables s').all_text_contents(), ['4'])
+
+    def test_parts_of_the_code(self):
+        code = '/* int x;\n   "text" */\nint main() { // for\n    char *s = "/* no */ int";\n    #pragma other // x\n    char c = \'"\'; return 0; }'
+        tab = self.make(code)
+        self.assertEqual(tab.locator('#code code').all_text_contents(), code.split('\n'))
+        self.assertEqual(tab.locator('#code i').all_text_contents(), ['/* int x;', '   "text" */', '// for', '    #pragma other // x'])
+        self.assertEqual(tab.locator('#code b').all_text_contents(), ['int', 'char', 'char', 'return'])
+
+    def test_hold_button(self):
+        tab = self.open('bubble-sort')
+        tab.locator('#next').hover()
+        tab.mouse.down()
+        tab.locator('#question').wait_for()  # Holding does not skip a question
+        at = tab.evaluate('current')
+        self.assertEqual(at, tab.evaluate('[...questions.keys()][0]'))
+        tab.wait_for_timeout(400)
+        tab.mouse.up()
+        self.assertEqual(tab.evaluate('current'), at)
+        tab.get_by_role('button', name='Explore').click()
+        tab.locator('#next').click()
+        self.assertEqual(tab.evaluate('current'), at + 1)
+
+    def test_key_after_hold(self):
+        """The keyboard works on a button that was held, also if the pointer left it or the run ended."""
+        tab = self.open('binary-search')
+        tab.evaluate('setMode(false)')
+        button = tab.locator('#next')
+        button.hover()
+        tab.mouse.down()
+        tab.wait_for_function('current >= 3')
+        tab.mouse.move(5, 5)
+        tab.mouse.up()
+        at = tab.evaluate('current')
+        button.press('Enter')
+        self.assertEqual(tab.evaluate('current'), at + 1)
+        button.hover()
+        tab.mouse.down()
+        tab.wait_for_function('current === trace.steps.length - 1', timeout=8000)
+        tab.mouse.up()
+        tab.evaluate('go(0)')
+        button.press('Enter')
+        self.assertEqual(tab.evaluate('current'), 1)
+
+    def test_steps_keep_the_place(self):
+        """Stepping brings the sentence into view from above, but does not take away what the reader scrolled down to."""
+        for size in ((1280, 720), (375, 740)):
+            with self.subTest(size):
+                tab = self.open('merge-sort', viewport=dict(zip(('width', 'height'), size)), reduced_motion='reduce')
+                tab.evaluate('setMode(false); go(20); scrollTo(0, 0)')
+                tab.keyboard.press('ArrowRight')
+                story, controls = tab.locator('#story').bounding_box(), tab.locator('.controls').bounding_box()
+                self.assertTrue(0 <= story['y'] and story['y'] + story['height'] <= controls['y'])
+                tab.evaluate('scrollTo(0, 1e6)')
+                for key in ('ArrowRight', 'ArrowLeft'):
+                    place = tab.evaluate('scrollY')
+                    self.assertGreater(place, 200)
+                    tab.keyboard.press(key)
+                    self.assertGreater(tab.evaluate('scrollY'), place - 120)
+
+    def test_frame_keeps_the_page_around_it(self):
+        trace = page.trace_file(os.path.join(page.LESSONS, 'merge-sort', 'program.c'))
+        for views in (['arrays'], ['code', 'arrays'], None):
+            with self.subTest(views):
+                inner = page.make_page('Sort', [{'label': 'Sort', **trace}], options={'views': views, 'isEmbedded': True})
+                outer = '<div style="height: 500px"></div><iframe src="inner.html" width="700" height="420"></iframe><div style="height: 2000px"></div>'
+                context = self.browser.new_context(viewport={'width': 1000, 'height': 800})
+                self.addCleanup(context.close)
+                tab = context.new_page()
+                tab.route('**/*', lambda route: route.fulfill(content_type='text/html', body=inner if 'inner' in route.request.url else outer))
+                tab.goto('http://localhost/outer.html')
+                frame = tab.frame(url='**/inner.html')
+                for _ in range(3):
+                    frame.locator('#next').dispatch_event('click')
+                frame.wait_for_function('current === 3')
+                tab.wait_for_timeout(300)
+                self.assertEqual(tab.evaluate('scrollY'), 0)
+
+    def test_motion(self):
+        for motion, isMoving in (('no-preference', True), ('reduce', False)):
+            tab = self.open('binary-search', reduced_motion=motion)
+            tab.evaluate('setMode(false); go(12)')
+            self.assertEqual(tab.evaluate('document.getAnimations().length'), 0)
+            tab.keyboard.press('ArrowLeft')
+            tab.keyboard.press('ArrowRight')
+            self.assertEqual(tab.evaluate('document.getAnimations().length > 0'), isMoving)
+            tab.wait_for_function('!document.getAnimations().length')
+        self.assertEqual(self.errors, [])
+
+    def test_question_with_its_data(self):
+        """A question is on the screen together with the code and the array that has the answer."""
+        for size in ((1280, 720), (1440, 900), (375, 740), (1024, 768)):
+            with self.subTest(size):
+                tab = self.open('bubble-sort', viewport=dict(zip(('width', 'height'), size)))
+                while not tab.locator('#question').is_visible():
+                    tab.keyboard.press('ArrowRight')
+                box = lambda selector: tab.locator(selector).first.bounding_box()
+                bottom = box('.controls')['y']
+                self.assertGreaterEqual(box('#question')['y'], 0)
+                self.assertLessEqual(box('.cell .value')['y'] + box('.cell .value')['height'], bottom)
+                line = box('#code .next')
+                self.assertTrue(0 <= line['y'] <= bottom - line['height'])
+
+    def test_touch(self):
+        tab = self.open('binary-search', viewport={'width': 375, 'height': 740}, has_touch=True, is_mobile=True)
+        tab.get_by_role('button', name='Explore').tap()
+        for _ in range(6):
+            tab.locator('#next').tap()
+        self.assertEqual(tab.evaluate('current'), 6)
+        tab.locator('#back').tap()
+        self.assertEqual(tab.evaluate('current'), 5)
+        box = tab.locator('#map').bounding_box()
+        tab.touchscreen.tap(box['x'] + box['width'] - 2, box['y'] + 10)
+        self.assertEqual(tab.evaluate('current'), 17)
+        for name in ('#back', '#next', '#play', '#map', '#explore', '#learn'):
+            self.assertGreaterEqual(tab.locator(name).bounding_box()['height'], 44, name)
+        for width, height in ((375, 740), (320, 640), (740, 360)):
+            tab.set_viewport_size({'width': width, 'height': height})
+            cut = tab.locator('.controls button').evaluate_all('all => all.filter(e => e.checkVisibility() && e.scrollWidth > e.offsetWidth).map(e => e.id)')
+            self.assertEqual(cut, [])
+        code, data = (tab.locator(selector).bounding_box() for selector in ('.code', '.picture'))
+        self.assertLessEqual(code['x'] + code['width'], data['x'])  # A phone on its side shows them next to each other
+        self.assertEqual(self.errors, [])
+
+    def test_start_page(self):
+        tab = self.open('index')
+        self.assertEqual(tab.locator('.lessonLink svg').count(), len(page.lesson_ids()) + len(os.listdir(page.EXAMPLES)))
+        self.assertIn('line 9 runs next', tab.locator('#demoStep').inner_text())
+        self.assertRegex(tab.locator('footer').inner_text(), r'Made with\s+by Sayak B\.')
+        self.assertTrue(tab.locator('footer').get_by_role('img', name='love').is_visible())
+        numbers = lambda: [int(value) for value in tab.locator('#demoCells .value').all_inner_texts()]
+        self.assertEqual(sorted(numbers()), [1, 1, 2, 3, 5])  # In the middle of a swap
+        tab.locator('#demoSlider').press('End')
+        self.assertIn('Step 93', tab.locator('#demoStep').inner_text())
+        self.assertEqual(numbers(), [1, 2, 3, 4, 5])
+        box = tab.locator('#demoMap').bounding_box()
+        tab.mouse.click(box['x'] + 1, box['y'] + 30)
+        self.assertIn('main starts', tab.locator('#demoStep').inner_text())
+        self.assertEqual(tab.locator('#demoCells .value').all_inner_texts(), ['?'] * 5)
+        self.assertEqual(self.errors, [])
+        tab = self.open('index', java_script_enabled=False)
+        self.assertIn('Binary search', tab.locator('#lessons').inner_text())
+        self.assertIn('line 9 runs next', tab.locator('#demoStep').inner_text())
+
+    def test_way_through_the_lessons(self):
+        names = page.lesson_ids()
+        tab = self.open(names[0])
+        tab.get_by_role('link', name='Next lesson').click()
+        self.assertEqual(tab.locator('h1').inner_text(), page.load_lesson(names[1])['title'])
+        tab.get_by_role('link', name='struixViz').click()
+        self.assertTrue(tab.locator('#lessons').is_visible())
+        self.assertEqual(self.open(names[-1]).locator('.following').count(), 0)
+        page.write(self.folder / 'single.html', page.lesson_page(names[0]))
+        tab = self.open('single')  # A file that is sent to someone has no links to other files
+        self.assertEqual(tab.locator('a').count(), 0)
+        self.assertTrue(tab.evaluate("document.fonts.load('16px Recursive').then(fonts => fonts.length > 0)"))
+        self.assertEqual(self.errors, [])
+
     def test_phone_and_dark(self):
         for options in ({'viewport': {'width': 375, 'height': 740}}, {'color_scheme': 'dark'}, {'color_scheme': 'light'}):
-            for name in self.pages():
+            for name in [*self.pages(), 'index']:
                 with self.subTest(name=name, **options):
                     tab = self.open(name, **options)
                     for _ in range(8):

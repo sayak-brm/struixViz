@@ -76,6 +76,8 @@ class SiteTest(unittest.TestCase):
         self.assertIn('scanf', tab.locator('#source').input_value())
         self.assertEqual(self.errors, [])
         self.assertEqual([url for url in self.requests if not url.startswith(self.address)], [])
+        self.assertTrue(tab.evaluate("[...document.fonts].some(font => font.family.replaceAll('\"', '') === 'Recursive' && font.status === 'loaded')"))
+        self.assertTrue(any(url.endswith(page.font_name()) for url in self.requests))
 
     def test_mistakes(self):
         tab = self.open('editor.html')
@@ -215,7 +217,10 @@ ready.then(() => {
         folder, = [name for name in os.listdir(self.folder) if name.startswith('runtime')]
         self.assertRegex(folder, re.compile('^runtime-[0-9a-f]{12}$'))
         with open(os.path.join(self.folder, 'sw.js'), encoding='utf-8') as file:
-            self.assertIn(folder, file.read())
+            text = file.read()
+        self.assertIn(folder, text)
+        self.assertIn(page.font_name(), text)
+        self.assertTrue(os.path.isfile(os.path.join(self.folder, page.font_name())))
 
 
 if __name__ == '__main__':

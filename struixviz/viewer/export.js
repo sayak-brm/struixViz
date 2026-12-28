@@ -10,6 +10,7 @@
     shapes.push(element);
   };
   const round = value => Math.round(value * 100) / 100;
+  const styleOf = style => style.fontVariationSettings === 'normal' ? null : `font-variation-settings:${style.fontVariationSettings}`;
   const isVisible = color => color !== 'transparent' && !/, 0\)$/.test(color);
   const opacityOf = element => {
     let opacity = 1;
@@ -42,9 +43,10 @@
     }
     const shadow = style.boxShadow.match(/^(rgba?\([^)]*\)) (\S+)px (\S+)px (\S+)px (\S+)px inset$/);
     if (!shadow) return;
-    const [offset, spread] = [Number(shadow[3]), Number(shadow[5])];
+    const [side, offset, spread] = [Number(shadow[2]), Number(shadow[3]), Number(shadow[5])];
     if (spread) add('rect', {x: round(x + spread / 2), y: round(y + spread / 2), width: round(width - spread), height: round(height - spread), fill: 'none', stroke: shadow[1], 'stroke-width': spread});
     else if (offset < 0) add('rect', {x: round(x), y: round(y + height + offset), width: round(width), height: -offset, fill: shadow[1]});
+    else if (side > 0) add('rect', {x: round(x), y: round(y), width: side, height: round(height), fill: shadow[1]});
   }
 
   /** Draws the text of a node, line by line. */
@@ -73,7 +75,7 @@
       add('text', {x: round(line.x), y: round(line.y + (line.height - up - down) / 2 + up), fill: style.color, 'font-family': style.fontFamily,
         'font-size': style.fontSize, 'font-weight': style.fontWeight === '400' ? null : style.fontWeight,
         'text-decoration': decorationOf(node.parentElement), textLength: round(line.right - line.x), 'xml:space': 'preserve',
-        opacity: opacityOf(node.parentElement)}, line.text);
+        style: styleOf(style), opacity: opacityOf(node.parentElement)}, line.text);
     }
   }
 
@@ -98,6 +100,7 @@
         const value = style.getPropertyValue(name);
         if (value && value !== 'none' && value !== 'normal' || name === 'fill') copy.setAttribute(name.replace('-line', ''), value.replace(/(\d)px/g, '$1'));
       }
+      if (copy.tagName === 'text') copy.setAttribute('style', styleOf(style) || '');
     });
     group.querySelectorAll('[class]').forEach(element => element.removeAttribute('class'));
     shapes.push(group);
@@ -115,12 +118,6 @@
       if (child.nodeType === Node.TEXT_NODE) drawText(child, style);
       else if (child.nodeType === Node.ELEMENT_NODE) draw(child);
     }
-    const after = getComputedStyle(element, '::after').content;  // The = after the name of a variable
-    if (after && after !== 'none' && after !== 'normal') {
-      const box = element.getBoundingClientRect();
-      const text = JSON.parse(after).trim();
-      add('text', {x: round(box.right), y: round(box.y + box.height * .72), 'text-anchor': 'end', fill: style.color, 'font-family': style.fontFamily, 'font-size': style.fontSize}, text);
-    }
   }
 
   const main = document.querySelector('main');
@@ -130,7 +127,10 @@
   draw(main);
   const image = document.createElementNS(NS, 'svg');
   for (const [name, value] of Object.entries({width: Math.ceil(width), height: Math.ceil(height), viewBox: `0 0 ${Math.ceil(width)} ${Math.ceil(height)}`, role: 'img'})) image.setAttribute(name, value);
-  image.append(...shapes);
+  // The font is part of the image, as it may be shown anywhere
+  const fonts = document.createElementNS(NS, 'style');
+  fonts.textContent = [...document.styleSheets[0].cssRules].filter(rule => rule instanceof CSSFontFaceRule).map(rule => rule.cssText).join('');
+  image.append(fonts, ...shapes);
   // XML does not allow control characters and halves of surrogate pairs, which a program can print
   return new XMLSerializer().serializeToString(image).replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]|\p{Surrogate}/gu, '\ufffd');
 }
